@@ -45,18 +45,18 @@ const RETRY_DELAYS_MS = [400, 1200];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * A 4xx answer means the database looked at the insert and refused it, so
+ * A 4xx answer means the server looked at the write and refused it, so
  * nothing was written. Anything else (no answer, a 5xx, a thrown fetch) leaves
- * it open whether the row went in.
+ * it open whether the write went through.
  */
 const refused = (status: number | undefined) => status !== undefined && status >= 400 && status < 500;
 
 /**
  * Uploads both files under the tree's folder, then inserts the photo row
- * (the trigger appends it last). If the insert is refused, the uploaded files
- * are removed again so Storage keeps no file without a row. If its answer is
- * lost, the row is looked up by its full_path first: a row that went in
- * counts as added, and files are removed only once the row is known absent.
+ * (the trigger appends it last). Only a clear refusal (4xx) removes the files
+ * this call uploaded. When the outcome is unclear (a lost answer, a 5xx, a
+ * thrown fetch, for the upload or the insert) the files stay: a row may point
+ * at them. `sweepOrphans` removes them later if no row does.
  */
 export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: SupabaseClient = createClient()): Promise<Result<OwnerPhoto>> {
   const name = crypto.randomUUID();
@@ -66,36 +66,12 @@ export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: 
   const uploaded: string[] = [];
   const options = { contentType: 'image/webp', upsert: false, cacheControl: '31536000' };
 
-  const fail = async (error: { code?: string; message?: string }): Promise<Result<OwnerPhoto>> => {
-    if (uploaded.length) {
-      const { error: removeError } = await storage.remove(uploaded);
-      if (removeError) console.error('could not remove uploaded files', uploaded, removeError.message);
+  const fail = async (error: { code?: string; message?: string }, status: number | undefined): Promise<Result<OwnerPhoto>> => {
+    if (refused(status) && uploaded.length) {
+      const left = await removeFiles(uploaded, client);
+      if (left.length) console.error('could not remove uploaded files; the next sweep will', left);
     }
     return { ok: false, message: photoErrorMessage(error) };
-  };
-
-  /** After an unclear insert: the row if it is there, null if it is surely not, 'unknown' if we cannot tell. */
-  const lookUp = async (): Promise<PhotoRow | null | 'unknown'> => {
-    for (const delay of [0, ...RETRY_DELAYS_MS]) {
-      if (delay) await sleep(delay);
-      try {
-        const { data, error } = await db(client).from('photos').select(PHOTO_COLUMNS).eq('full_path', fullPath).maybeSingle();
-        if (!error) return (data as PhotoRow | null) ?? null;
-      } catch {
-        // No answer: try again.
-      }
-    }
-    return 'unknown';
-  };
-
-  const unclear = async (error: { code?: string; message?: string }): Promise<Result<OwnerPhoto>> => {
-    const row = await lookUp();
-    if (row === 'unknown') {
-      console.error('photo row may exist; keeping its files', uploaded);
-      return { ok: false, message: photoErrorMessage(error) };
-    }
-    if (row) return { ok: true, value: fromRow(row) };
-    return fail(error);
   };
 
   try {
@@ -104,11 +80,11 @@ export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: 
       [fullPath, prepared.full],
     ] as const) {
       const { error } = await storage.upload(path, blob, options);
-      if (error) return await fail({ message: error.message });
+      if (error) return await fail({ message: error.message }, 'status' in error ? (error.status as number) : undefined);
       uploaded.push(path);
     }
   } catch (e) {
-    return await fail({ message: e instanceof Error ? e.message : String(e) });
+    return await fail({ message: e instanceof Error ? e.message : String(e) }, undefined);
   }
 
   let answer;
@@ -119,12 +95,11 @@ export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: 
       .select(PHOTO_COLUMNS)
       .single();
   } catch (e) {
-    return await unclear({ message: e instanceof Error ? e.message : String(e) });
+    return await fail({ message: e instanceof Error ? e.message : String(e) }, undefined);
   }
   const { data, error, status } = answer;
   if (data && !error) return { ok: true, value: fromRow(data as PhotoRow) };
-  if (error && refused(status)) return await fail(error);
-  return await unclear(error ?? {});
+  return await fail(error ?? {}, status);
 }
 
 /** Saves the note and signature (null when empty). */
@@ -157,6 +132,48 @@ export async function removeFiles(paths: string[], client: SupabaseClient = crea
     }
   }
   return paths;
+}
+
+/** How old a file with no row must be before a sweep removes it: well past any upload still waiting for its row. */
+export const ORPHAN_MIN_AGE_MS = 10 * 60 * 1000;
+const LIST_PAGE = 100;
+
+/**
+ * Removes files in the tree's folder that no photo row points at and that
+ * were created more than `minAgeMs` before `now`: files of a lost or refused
+ * insert, of an upload whose answer was lost, or of a delete whose file
+ * removal failed. Younger files are left alone, since their row may still be
+ * on its way. Removes nothing if the folder or the rows cannot be read.
+ * Returns the paths it removed.
+ */
+export async function sweepOrphans(
+  treeId: string,
+  { now = Date.now(), minAgeMs = ORPHAN_MIN_AGE_MS }: { now?: number; minAgeMs?: number } = {},
+  client: SupabaseClient = createClient(),
+): Promise<string[]> {
+  const storage = client.storage.from(BUCKET);
+  const files: { path: string; createdAt: number }[] = [];
+  try {
+    for (let offset = 0; ; offset += LIST_PAGE) {
+      const { data, error } = await storage.list(treeId, { limit: LIST_PAGE, offset, sortBy: { column: 'name', order: 'asc' } });
+      if (error || !data) return [];
+      // Folders come back with no id; the site never makes any.
+      for (const f of data) if (f.id && f.created_at) files.push({ path: `${treeId}/${f.name}`, createdAt: Date.parse(f.created_at) });
+      if (data.length < LIST_PAGE) break;
+    }
+  } catch {
+    return [];
+  }
+  const old = files.filter((f) => now - f.createdAt > minAgeMs);
+  if (!old.length) return [];
+
+  const rows = await listPhotos(treeId, client).catch(() => null);
+  if (!rows?.ok) return [];
+  const used = new Set(rows.value.flatMap((p) => [p.thumbPath, p.fullPath]));
+  const orphans = old.map((f) => f.path).filter((p) => !used.has(p));
+  if (!orphans.length) return [];
+  const left = await removeFiles(orphans, client);
+  return orphans.filter((p) => !left.includes(p));
 }
 
 /**

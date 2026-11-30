@@ -186,6 +186,27 @@ async function holdFirst(page: Page, url: string, method: string) {
   return { isHeld: () => held, release: () => release() };
 }
 
+/** Sends the first request matching `url` and `method` to the server, then drops its answer; the rest go straight through. */
+async function loseFirstAnswer(page: Page, url: string, method: string) {
+  let lost = false;
+  await page.route(url, async (route) => {
+    if (route.request().method() !== method || lost) return route.fallback();
+    lost = true;
+    await route.fetch();
+    await route.abort('failed');
+  });
+  return { wasLost: () => lost, stop: () => page.unroute(url) };
+}
+
+/** Close the drawer and open it again (the tab on a computer, the sheet's button on a phone). */
+async function reopenDrawer(page: Page) {
+  await drawer(page).getByRole('button', { name: 'Hide the edit panel' }).click();
+  const tab = drawer(page).locator('button[aria-label="Show the edit panel"]:not([aria-expanded])');
+  if (await tab.isVisible()) await tab.click();
+  else await drawer(page).getByRole('button', { name: 'Show the edit panel', expanded: false }).click();
+  await expect(drawer(page).getByRole('button', { name: 'Hide the edit panel' })).toBeVisible();
+}
+
 const rowNotes = async (page: Page) => (await rows(page).allInnerTexts()).map((t) => t.match(/Row \d/)?.[0]);
 
 test.describe('adding photos', () => {
@@ -263,6 +284,47 @@ test.describe('adding photos: limits and failures', () => {
     await shot(page, 'insert-failed');
     expect(await photoRows(treeId)).toHaveLength(20);
     await expect.poll(() => treeFiles(treeId), { message: 'no file without a row' }).toEqual([]);
+  });
+
+  test('files of a lost answer stay, until the drawer opens 10 minutes later and finds no row for them', async ({ page }) => {
+    const { slug, treeId } = await ownerTree(page);
+    await openOwnTree(page, slug);
+    const names = async () => (await treeFiles(treeId)).map((f) => f.name).sort();
+
+    // The row goes in but its answer is lost: the photo looks failed, its files stay.
+    const insert = await loseFirstAnswer(page, `${SUPABASE_URL}/rest/v1/photos?*`, 'POST');
+    await picker(page).setInputFiles(image('landscape.png'));
+    await expect(drawer(page).getByRole('alert')).toHaveText('Something went wrong. Check your connection and try again.');
+    await insert.stop();
+    expect(insert.wasLost()).toBe(true);
+    const [row] = await photoRows(treeId);
+    const kept = [row.thumb_path, row.full_path].sort();
+    expect(await names()).toEqual(kept);
+
+    // The thumbnail is stored but its answer is lost: the full file never goes up, and nothing is removed.
+    const upload = await loseFirstAnswer(page, `${SUPABASE_URL}/storage/v1/object/christmas-tree/**`, 'POST');
+    await picker(page).setInputFiles(image('landscape.webp'));
+    await expect(drawer(page).getByRole('alert')).toHaveText('Something went wrong. Check your connection and try again.');
+    await upload.stop();
+    expect(upload.wasLost()).toBe(true);
+    const all = await names();
+    expect(all).toHaveLength(3);
+    const orphan = all.find((n) => !kept.includes(n))!;
+    expect(orphan).toMatch(/-thumb\.webp$/);
+    expect(await photoRows(treeId)).toHaveLength(1);
+
+    // Reopening now sweeps too, but every file is younger than 10 minutes.
+    await reopenDrawer(page);
+    await page.waitForTimeout(2_000);
+    expect(await names()).toEqual(all);
+
+    // 11 minutes on, by the page's clock: the file no row points at goes; the row's files stay.
+    await page.clock.setFixedTime(Date.now() + 11 * 60_000);
+    await reopenDrawer(page);
+    await expect.poll(names, { message: 'the orphan is swept' }).toEqual(kept);
+    await page.waitForTimeout(2_000);
+    expect(await names()).toEqual(kept);
+    expect(await photoRows(treeId)).toHaveLength(1);
   });
 });
 

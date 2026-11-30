@@ -4,7 +4,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PrepareError, preparePhoto } from '../../owner/image';
 import type { OwnedTreeForEdit } from '../../owner/loadOwnedTree';
 import { MAX_PHOTOS, noteForDb, SITE_FULL, signatureForDb, TREE_FULL } from '../../owner/photoRules';
-import { addPhoto, deletePhoto, listPhotos, removeFiles, renameTree, reorderPhotos, savePhotoText, type OwnerPhoto } from '../../owner/photos';
+import {
+  addPhoto,
+  deletePhoto,
+  listPhotos,
+  removeFiles,
+  renameTree,
+  reorderPhotos,
+  savePhotoText,
+  sweepOrphans,
+  type OwnerPhoto,
+} from '../../owner/photos';
 import { validateTreeName } from '../../owner/trees';
 import { useStore } from '../../store/useStore';
 import { collapseTree, restoreTree } from '../../tree/collapse';
@@ -66,6 +76,17 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
   const [localUrls, setLocalUrls] = useState<Record<string, { thumb: string; full: string }>>({});
   const createdUrls = useRef<string[]>([]);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
+  const sweeping = useRef(false);
+
+  // Each time the drawer opens, quietly remove files no photo row points at
+  // (see sweepOrphans). One sweep at a time; failures only reach the console.
+  useEffect(() => {
+    if (!open || sweeping.current) return;
+    sweeping.current = true;
+    sweepOrphans(treeId)
+      .catch((e) => console.error('orphan sweep failed', e))
+      .finally(() => (sweeping.current = false));
+  }, [open, treeId]);
 
   // The highlight on a just-added or just-moved row lasts one pulse.
   useEffect(() => {
