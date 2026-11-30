@@ -123,7 +123,7 @@ test('an owner with several trees gets the list, can copy links and add one more
   for (const [i, name] of ['Mom', 'Lily'].entries()) {
     const r = row(page, name);
     await expect(r.getByRole('heading', { name: `For ${name}` })).toBeVisible();
-    await expect(r).toContainText(`127.0.0.1:4200/t/${slugs[i]}`);
+    await expect(r).toContainText(`${new URL(NEW_BASE_URL).host}/t/${slugs[i]}`);
     await expect(r.getByRole('link', { name: 'Open tree' })).toHaveAttribute('href', `/t/${slugs[i]}`);
   }
 

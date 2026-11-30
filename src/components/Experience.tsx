@@ -26,7 +26,11 @@ import GradientTitle from './GradientTitle';
  */
 export type ExperienceLayout = 'page' | 'hero';
 
-const Experience: React.FC<{ layout?: ExperienceLayout }> = ({ layout = 'page' }) => {
+/**
+ * `fill`: a `page` tree sized by its parent box instead of the screen (the
+ * owner's page, where the edit drawer takes part of the screen).
+ */
+const Experience: React.FC<{ layout?: ExperienceLayout; fill?: boolean }> = ({ layout = 'page', fill = false }) => {
     const toggleMode = useStore((state) => state.toggleMode);
     const mode = useStore((state) => state.mode);
     const presetStyle = usePresetStyle();
@@ -88,7 +92,7 @@ const Experience: React.FC<{ layout?: ExperienceLayout }> = ({ layout = 'page' }
     }
 
     return (
-        <div className={`w-full relative ${layout === 'hero' ? 'h-full' : 'h-screen'}`}>
+        <div className={`w-full relative ${layout === 'hero' || fill ? 'h-full' : 'h-screen'}`}>
             <LoadingScreen started={started} contained={layout === 'hero'} />
             
             {/* <VisionLayer />

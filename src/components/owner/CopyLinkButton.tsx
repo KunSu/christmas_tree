@@ -22,7 +22,19 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export default function CopyLinkButton({ url, label }: { url: string; label: string }) {
+export default function CopyLinkButton({
+  url,
+  label,
+  text = 'Copy',
+  className = '',
+}: {
+  url: string;
+  /** Accessible name. */
+  label: string;
+  /** Visible word when idle. */
+  text?: string;
+  className?: string;
+}) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   useEffect(() => {
@@ -38,7 +50,7 @@ export default function CopyLinkButton({ url, label }: { url: string; label: str
       onClick={async () => setState((await copyText(url)) ? 'copied' : 'failed')}
       className={`${GLASS_PILL} inline-flex shrink-0 items-center justify-center gap-1.5 px-4 py-1.5 text-sm ${
         state === 'copied' ? '!border-emerald-300/50 !bg-emerald-400/20' : ''
-      }`}
+      } ${className}`}
     >
       {state === 'copied' ? (
         <svg aria-hidden className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -50,7 +62,7 @@ export default function CopyLinkButton({ url, label }: { url: string; label: str
           <path d="M5 15V6a2 2 0 0 1 2-2h9" />
         </svg>
       )}
-      <span aria-live="polite">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy'}</span>
+      <span aria-live="polite">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : text}</span>
     </button>
   );
 }

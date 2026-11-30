@@ -5,9 +5,22 @@ import TreeStatus from '../../../components/TreeStatus';
 import TreeView from '../../../components/TreeView';
 import { DEMO_PHOTO_CREDITS, DEMO_SLUG } from '../../../tree/demoCredits';
 import { loadTree } from '../../../tree/loadTree';
+import OwnerTreeView from '../../../components/owner/OwnerTreeView';
+import { currentOrigin } from '../../../owner/load';
+import { loadOwnedTree } from '../../../owner/loadOwnedTree';
 
 export default async function TreePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
+  // The owner edits here (main domain only: the sign-in cookie lives there).
+  // A collapsed tree is left to the collapsed page below.
+  const owned = await loadOwnedTree(slug);
+  if (owned && !owned.collapsed) {
+    return (
+      <main>
+        <OwnerTreeView initial={owned} shareUrl={`${await currentOrigin()}/t/${owned.slug}`} />
+      </main>
+    );
+  }
   const lookup = await loadTree(slug);
   if (lookup.status === 'not-found') notFound();
   if (lookup.status === 'collapsed') {

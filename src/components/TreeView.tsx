@@ -14,20 +14,23 @@ import type { Tree } from '../tree/types';
 export default function TreeView({
   tree,
   layout = 'page',
+  fill = false,
   children,
 }: {
   tree: Tree;
   /** `hero` fits the scene into its parent box (see Experience). */
   layout?: ExperienceLayout;
+  /** Size the scene by the parent box, not the screen (see Experience). */
+  fill?: boolean;
   children?: React.ReactNode;
 }) {
   return (
     <TreeProvider tree={tree}>
       <div
-        className={layout === 'hero' ? 'relative h-full' : undefined}
+        className={layout === 'hero' ? 'relative h-full' : fill ? 'h-full' : undefined}
         style={{ fontFamily: PRESET_STYLES[tree.preset].pageFontFamily }}
       >
-        <Experience layout={layout} />
+        <Experience layout={layout} fill={fill} />
         {children}
       </div>
     </TreeProvider>
