@@ -86,6 +86,7 @@ test('the privacy page says what is kept, who sees it and how to delete it', asy
   await expect(text).toContainText('email address of your Google account');
   await expect(text).toContainText('photos you upload');
   await expect(text).toContainText('Only people with that link can open the tree');
+  await expect(text).toContainText('until it is deleted, even after the tree is collapsed');
   await expect(text).toContainText('deleted for good');
   await shot(page, 'privacy');
 });

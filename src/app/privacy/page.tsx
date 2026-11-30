@@ -35,6 +35,10 @@ export default function PrivacyPage() {
             lines, and they can pass the link on. Only you can change your trees, and nobody else sees your email
             address.
           </p>
+          <p>
+            Each photo also has its own direct image link. Anyone who has that link can keep opening the photo until it
+            is deleted, even after the tree is collapsed.
+          </p>
           <p>The data is stored with Supabase and the site runs on Vercel. We don’t sell it or share it with anyone else.</p>
         </section>
 
