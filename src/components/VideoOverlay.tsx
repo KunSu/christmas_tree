@@ -91,7 +91,7 @@ const VideoOverlay: React.FC = () => {
         <>
             <video
                 ref={videoRef}
-                src={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/assets/merryChristmasMrLawrence.mp4`}
+                src="/assets/merryChristmasMrLawrence.mp4"
                 style={{ display: 'none' }}
                 loop
                 playsInline

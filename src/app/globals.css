@@ -26,7 +26,8 @@
   /* Deep Emerald Dark */
   --foreground: #e0e0e0;
   --gold: #ffd700;
-  --font-family: 'LXGW WenKai', sans-serif;
+  /* Page default. The classic tree preset switches its subtree to LXGW WenKai. */
+  --font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
 @theme inline {

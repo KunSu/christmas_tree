@@ -15,9 +15,13 @@ import WebGLFallback from './WebGLFallback';
 import { checkWebGLSupport, WebGLCapabilities } from '../utils/webglDetection';
 import VisionLayer from './VisionLayer';
 import GestureController from './GestureController';
+import { usePresetStyle } from '../tree/TreeContext';
+import PhotoAnnouncer from './PhotoAnnouncer';
 
 const Experience: React.FC = () => {
     const toggleMode = useStore((state) => state.toggleMode);
+    const mode = useStore((state) => state.mode);
+    const presetStyle = usePresetStyle();
     const isMobile = useIsMobile();
     const { active, progress } = useProgress();
     const [started, setStarted] = useState(false);
@@ -91,7 +95,7 @@ const Experience: React.FC = () => {
                 <color attach="background" args={[currentTheme.background]} />
 
                 <Suspense fallback={null}>
-                    <Environment files={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/assets/environment/st_fagans_interior_1k.hdr`} />
+                    <Environment files="/assets/environment/st_fagans_interior_1k.hdr" />
                     <ChristmasTree isMobile={isMobile} />
                 </Suspense>
 
@@ -109,7 +113,7 @@ const Experience: React.FC = () => {
 
             {/* UI Overlay */}
             <div className={`absolute top-8 left-0 w-full flex flex-col items-center pointer-events-none gap-4 px-4 transition-opacity duration-1000 ${started ? 'opacity-100' : 'opacity-0'}`}>
-                <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold text-center pointer-events-none break-words max-w-[90vw]"
+                <h1 className={`${presetStyle.titleSizeClassName} font-bold text-center pointer-events-none break-words max-w-[90vw]`}
                     style={{
                         background: `linear-gradient(135deg, ${currentTheme.heading.gradient.join(', ')})`,
                         WebkitBackgroundClip: 'text',
@@ -123,6 +127,7 @@ const Experience: React.FC = () => {
                 </h1>
                 <button
                     onClick={toggleMode}
+                    aria-pressed={mode === 'CHAOS'}
                     className="pointer-events-auto px-6 py-2 bg-white/10 backdrop-blur-md border border-white/20 rounded-full text-white font-light hover:bg-white/20 transition-all text-sm sm:text-base"
                 >
                     Memories
@@ -140,6 +145,7 @@ const Experience: React.FC = () => {
                 }
             `}</style>
             <VideoOverlay />
+            <PhotoAnnouncer />
         </div>
     );
 };

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { useStore, PhotoStatus } from '../store/useStore';
 import { currentTheme } from '../config/theme';
 import { generateChaosPositions } from '../utils/positions';
+import { usePresetStyle } from '../tree/TreeContext';
 
 interface PhotoItemProps {
     url: string;
@@ -18,6 +19,7 @@ interface PhotoItemProps {
 
 const PhotoItem: React.FC<PhotoItemProps> = ({ url, description, date, position, rotation, scale, index }) => {
     const { camera } = useThree();
+    const presetStyle = usePresetStyle();
     const mode = useStore((state) => state.mode);
     const selectedPhotoIndex = useStore((state) => state.selectedPhotoIndex);
     const photoStatus = useStore((state) => state.photoStatus);
@@ -246,8 +248,7 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, description, date, position,
         };
     }, [status, setSelectedPhotoIndex]);
 
-    const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
-    const fontPath = `${basePath}/assets/fonts/LXGWWenKaiTC-Regular.ttf`;
+    const fontPath = presetStyle.backFontUrl;
 
     return (
         <>
@@ -279,7 +280,7 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, description, date, position,
                 {/* Polaroid Frame */}
                 <mesh position={[0, -0.1, -0.02]}>
                     <boxGeometry args={[1.3, 2.25, 0.05]} />
-                    <meshBasicMaterial color={currentTheme.photo.frame} toneMapped={false} />
+                    <meshBasicMaterial color={presetStyle.frameColor} toneMapped={false} />
                 </mesh>
 
                 {/* Photo */}
