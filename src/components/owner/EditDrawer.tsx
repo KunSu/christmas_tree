@@ -65,6 +65,9 @@ export interface EditDrawerProps {
   pending: Pending[];
   notices: string[];
   onDismissNotices: () => void;
+  /** A deleted photo's files are still in Storage. */
+  filesLeft: boolean;
+  onRetryCleanup: () => Promise<void>;
   freshId: string | null;
   shareUrl: string;
 }
@@ -180,6 +183,21 @@ export default function EditDrawer(props: EditDrawerProps) {
                 </div>
                 <button type="button" onClick={props.onDismissNotices} aria-label="Dismiss" className="-m-1 rounded-full p-1 text-white/60 hover:text-white">
                   <Icon d="M6 6l12 12M18 6L6 18" className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {props.filesLeft && (
+              <div role="alert" className="mt-1.5 rounded-2xl border border-[#ff9b9b]/40 bg-[#ff6b6b]/10 px-3 py-2 text-[13px] text-[#ffc9c9]">
+                <p>The photo is off your tree, but its files weren’t removed from storage.</p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => run(props.onRetryCleanup)}
+                  aria-label="Try removing the files again"
+                  className="mt-1.5 h-[30px] rounded-full border border-white/25 px-3 text-[13px] text-white hover:bg-white/10 disabled:opacity-50"
+                >
+                  Try again
                 </button>
               </div>
             )}

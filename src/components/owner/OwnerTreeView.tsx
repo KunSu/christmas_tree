@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PrepareError, preparePhoto } from '../../owner/image';
 import type { OwnedTreeForEdit } from '../../owner/loadOwnedTree';
 import { MAX_PHOTOS, noteForDb, SITE_FULL, signatureForDb, TREE_FULL } from '../../owner/photoRules';
-import { addPhoto, deletePhoto, renameTree, reorderPhotos, savePhotoText, type OwnerPhoto } from '../../owner/photos';
+import { addPhoto, deletePhoto, listPhotos, removeFiles, renameTree, reorderPhotos, savePhotoText, type OwnerPhoto } from '../../owner/photos';
 import { validateTreeName } from '../../owner/trees';
 import { useStore } from '../../store/useStore';
 import { collapseTree, restoreTree } from '../../tree/collapse';
@@ -33,6 +33,7 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 }
 
 const draftOf = (p: OwnerPhoto): Draft => ({ caption: p.caption ?? '', signature: p.signedBy ?? '' });
+const sameDraft = (a: Draft, b: Draft) => a.caption === b.caption && a.signature === b.signature;
 
 /**
  * The owner's own tree page: the real tree, plus the edit drawer where photos
@@ -42,10 +43,13 @@ const draftOf = (p: OwnerPhoto): Draft => ({ caption: p.caption ?? '', signature
 export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTreeForEdit; shareUrl: string }) {
   const treeId = initial.id;
   const [photos, setPhotos] = useState<OwnerPhoto[]>(initial.photos);
+  // Always the list as it is now, even before React renders it: a queued
+  // write reads it when it runs.
   const photosRef = useRef(photos);
-  useEffect(() => {
-    photosRef.current = photos;
-  }, [photos]);
+  const updatePhotos = (change: (p: OwnerPhoto[]) => OwnerPhoto[]) => {
+    photosRef.current = change(photosRef.current);
+    setPhotos(photosRef.current);
+  };
   const [name, setName] = useState(initial.name);
   const [collapsed, setCollapsed] = useState(initial.collapsed);
   const [open, setOpen] = useState(true);
@@ -54,6 +58,8 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
   const [savingId, setSavingId] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [notices, setNotices] = useState<string[]>([]);
+  // Files of deleted photos that Storage would not remove.
+  const [leftover, setLeftover] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [freshId, setFreshId] = useState<string | null>(null);
   // Files added in this visit are shown from memory, not downloaded again.
@@ -137,7 +143,17 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
         continue;
       }
       setStep(key, 'uploading');
-      const result = await queue(() => addPhoto(treeId, prepared));
+      const result = await queue(async () => {
+        const r = await addPhoto(treeId, prepared);
+        // In the list before the next queued write runs, so a reorder includes it.
+        if (r.ok) {
+          const urls = { thumb: URL.createObjectURL(prepared.thumb), full: URL.createObjectURL(prepared.full) };
+          createdUrls.current.push(urls.thumb, urls.full);
+          setLocalUrls((u) => ({ ...u, [r.value.id]: urls }));
+          updatePhotos((p) => [...p, r.value]);
+        }
+        return r;
+      });
       done(key);
       if (!result.ok) {
         notify(result.message);
@@ -148,10 +164,6 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
         }
         continue;
       }
-      const urls = { thumb: URL.createObjectURL(prepared.thumb), full: URL.createObjectURL(prepared.full) };
-      createdUrls.current.push(urls.thumb, urls.full);
-      setLocalUrls((u) => ({ ...u, [result.value.id]: urls }));
-      setPhotos((p) => [...p, result.value]);
       added.push(result.value.id);
     }
     if (added.length) {
@@ -168,32 +180,58 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
     const result = await queue(() => savePhotoText(photo.id, noteForDb(draft.caption), signatureForDb(draft.signature)));
     setSavingId(null);
     if (!result.ok) return notify(result.message);
-    setPhotos((p) => p.map((x) => (x.id === photo.id ? result.value : x)));
-    setDrafts((d) => without(d, photo.id));
+    updatePhotos((p) => p.map((x) => (x.id === photo.id ? result.value : x)));
+    // Only what was sent is saved: words typed while it was on its way stay a draft.
+    setDrafts((d) => {
+      const now = d[photo.id];
+      return now && !sameDraft(now, draft) && !sameDraft(now, draftOf(result.value)) ? d : without(d, photo.id);
+    });
     setToast('Saved');
   };
 
   const remove = async (photo: OwnerPhoto) => {
-    const result = await queue(() => deletePhoto(photo));
+    const result = await queue(async () => {
+      const r = await deletePhoto(photo);
+      if (r.ok) {
+        closeOpenPhoto();
+        updatePhotos((p) => p.filter((x) => x.id !== photo.id));
+      }
+      return r;
+    });
     if (!result.ok) return notify(result.message);
-    closeOpenPhoto();
-    setPhotos((p) => p.filter((x) => x.id !== photo.id));
     setDrafts((d) => without(d, photo.id));
     if (expandedId === photo.id) setExpandedId(null);
-    setToast('Photo deleted');
+    const left = result.value.leftover;
+    if (left.length) setLeftover((l) => [...l, ...left]);
+    else setToast('Photo deleted');
+  };
+
+  const retryCleanup = async () => {
+    const tried = leftover;
+    const left = await removeFiles(tried);
+    setLeftover((l) => [...l.filter((x) => !tried.includes(x)), ...left]);
+    if (!left.length) setToast('Files removed');
   };
 
   const move = async (from: number, to: number) => {
-    const before = photosRef.current;
-    const after = moveItem(before, from, to);
+    const after = moveItem(photosRef.current, from, to);
     closeOpenPhoto();
-    setPhotos(after);
+    updatePhotos(() => after);
     setFreshId(after[to].id);
-    const result = await queue(() => reorderPhotos(treeId, after.map((p) => p.id)));
-    if (!result.ok) {
-      setPhotos(before);
-      return notify('The new order wasn’t saved. Please try again.');
-    }
+    // The order is read when the write runs, so photos that writes queued
+    // ahead of it added or deleted are counted in.
+    const result = await queue(async () => {
+      const r = await reorderPhotos(treeId, photosRef.current.map((p) => p.id));
+      if (r.ok) return r;
+      // Show the order the database kept rather than guess at one.
+      const fresh = await listPhotos(treeId);
+      if (fresh.ok) {
+        closeOpenPhoto();
+        updatePhotos(() => fresh.value);
+      }
+      return r;
+    });
+    if (!result.ok) return notify('The new order wasn’t saved. Please try again.');
     setToast('Order saved');
   };
 
@@ -279,6 +317,8 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
           pending={pending}
           notices={notices}
           onDismissNotices={() => setNotices([])}
+          filesLeft={leftover.length > 0}
+          onRetryCleanup={retryCleanup}
           freshId={freshId}
           shareUrl={shareUrl}
           draftOf={draftOf}

@@ -24,6 +24,7 @@ import { NEW_BASE_URL, treeUrl } from './support/urls';
  */
 
 const IMAGES = join(__dirname, 'fixtures/images');
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const image = (name: string) => join(IMAGES, name);
 
 let owner: TestOwner | undefined;
@@ -170,6 +171,21 @@ async function dragRow(page: Page, from: number, to: number) {
   );
 }
 
+/** Holds the first request matching `url` and `method` until `release()`; the rest go straight through. */
+async function holdFirst(page: Page, url: string, method: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let held = false;
+  await page.route(url, async (route) => {
+    if (route.request().method() === method && !held) {
+      held = true;
+      await gate;
+    }
+    await route.fallback();
+  });
+  return { isHeld: () => held, release: () => release() };
+}
+
 const rowNotes = async (page: Page) => (await rows(page).allInnerTexts()).map((t) => t.match(/Row \d/)?.[0]);
 
 test.describe('adding photos', () => {
@@ -288,6 +304,28 @@ test.describe('writing on a photo', () => {
     await expect.poll(async () => (await photoRows(treeId))[0]).toMatchObject({ caption: null, signed_by: null });
   });
 
+  test('words typed while a save is on its way stay in the box, unsaved', async ({ page }) => {
+    const { slug, treeId } = await ownerTree(page, { rows: 1 });
+    await openOwnTree(page, slug);
+    await drawer(page).getByRole('button', { name: 'Edit photo 1' }).click();
+    const save = drawer(page).getByRole('button', { name: 'Save', exact: true });
+    const write = await holdFirst(page, `${SUPABASE_URL}/rest/v1/photos?*`, 'PATCH');
+
+    await noteField(page).fill('Merry');
+    await save.click();
+    await expect.poll(write.isHeld).toBe(true);
+    await noteField(page).fill('Merry Christmas');
+    write.release();
+    await toast(page, 'Saved');
+    await expect(noteField(page)).toHaveValue('Merry Christmas');
+    await expect(drawer(page).getByText('Unsaved')).toBeVisible();
+    expect((await photoRows(treeId))[0].caption).toBe('Merry');
+
+    await save.click();
+    await expect(drawer(page).getByText('Unsaved')).toHaveCount(0);
+    await expect.poll(async () => (await photoRows(treeId))[0].caption).toBe('Merry Christmas');
+  });
+
   test('a new note shows on the tree at once, and visitors read it too', async ({ page, browser }) => {
     const { slug } = await ownerTree(page, { rows: 6 });
     await openOwnTree(page, slug);
@@ -344,6 +382,30 @@ test.describe('arranging the tree', () => {
     await expect.poll(async () => (await fetchRemoteTree(slug)).photos.map((p) => p.message)).toEqual(['Row 1', 'Row 2', 'Row 3']);
   });
 
+  test('dragging while photos are still going up keeps every photo, in the new order', async ({ page }) => {
+    const { slug, treeId } = await ownerTree(page, { rows: 3 });
+    await openOwnTree(page, slug);
+    // The first upload waits until the drag is done, so the reorder is queued behind it.
+    const upload = await holdFirst(page, `${SUPABASE_URL}/storage/v1/object/christmas-tree/**`, 'POST');
+    await picker(page).setInputFiles([image('landscape.png'), image('landscape.webp'), image('rotated-exif6.jpg')]);
+    await expect.poll(upload.isHeld).toBe(true);
+
+    await dragRow(page, 0, 2);
+    await expect.poll(async () => (await rowNotes(page)).slice(0, 3)).toEqual(['Row 2', 'Row 3', 'Row 1']);
+    upload.release();
+
+    await count(page, 6);
+    await expect(drawer(page).getByText('Hanging it…')).toHaveCount(0);
+    await expect(drawer(page).getByRole('alert')).toHaveCount(0);
+    const expected = ['Row 2', 'Row 3', 'Row 1', undefined, undefined, undefined];
+    expect(await rowNotes(page)).toEqual(expected);
+    await shot(page, 'reordered-while-uploading');
+    await expect.poll(async () => (await photoRows(treeId)).map((r) => r.caption)).toEqual(['Row 2', 'Row 3', 'Row 1', null, null, null]);
+    expect(await treeFiles(treeId)).toHaveLength(6);
+    await openOwnTree(page, slug);
+    expect(await rowNotes(page)).toEqual(expected);
+  });
+
   test('deleting a photo asks first, then removes the row and both files', async ({ page }) => {
     const { slug, treeId } = await ownerTree(page);
     await openOwnTree(page, slug);
@@ -362,6 +424,33 @@ test.describe('arranging the tree', () => {
     await toast(page, 'Photo deleted');
     await count(page, 0);
     expect(await photoRows(treeId)).toEqual([]);
+    await expect.poll(() => treeFiles(treeId)).toEqual([]);
+  });
+
+  test('when the files cannot be removed, the owner is told and can try again', async ({ page }) => {
+    const { slug, treeId } = await ownerTree(page);
+    await openOwnTree(page, slug);
+    await picker(page).setInputFiles(image('landscape.png'));
+    await count(page, 1);
+    const removeUrl = `${SUPABASE_URL}/storage/v1/object/christmas-tree`;
+    await page.route(removeUrl, (route) =>
+      route.request().method() === 'DELETE'
+        ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"statusCode":"503","error":"Unavailable","message":"Unavailable"}' })
+        : route.fallback(),
+    );
+
+    await drawer(page).getByRole('button', { name: 'Delete photo 1' }).click();
+    await drawer(page).getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(drawer(page).getByText('The photo is off your tree, but its files weren’t removed from storage.')).toBeVisible();
+    await count(page, 0);
+    expect(await photoRows(treeId)).toEqual([]);
+    expect(await treeFiles(treeId)).toHaveLength(2);
+    await shot(page, 'files-left');
+
+    await page.unroute(removeUrl);
+    await drawer(page).getByRole('button', { name: 'Try removing the files again' }).click();
+    await toast(page, 'Files removed');
+    await expect(drawer(page).getByText('The photo is off your tree, but its files weren’t removed from storage.')).toHaveCount(0);
     await expect.poll(() => treeFiles(treeId)).toEqual([]);
   });
 
