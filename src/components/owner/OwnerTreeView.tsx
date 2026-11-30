@@ -76,6 +76,10 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
   const [localUrls, setLocalUrls] = useState<Record<string, { thumb: string; full: string }>>({});
   const createdUrls = useRef<string[]>([]);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
+  // Bumped on every edit of a photo's draft; a save clears the draft only if none came in while it was on its way.
+  const draftVersions = useRef<Record<string, number>>({});
+  const saving = useRef(new Set<string>());
+  const bumpDraft = (id: string) => (draftVersions.current[id] = (draftVersions.current[id] ?? 0) + 1);
   const sweeping = useRef(false);
 
   // Each time the drawer opens, quietly remove files no photo row points at
@@ -197,16 +201,17 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
   const save = async (photo: OwnerPhoto) => {
     const draft = drafts[photo.id];
     if (!draft) return;
+    const sent = draftVersions.current[photo.id] ?? 0;
     setSavingId(photo.id);
+    saving.current.add(photo.id);
     const result = await queue(() => savePhotoText(photo.id, noteForDb(draft.caption), signatureForDb(draft.signature)));
+    saving.current.delete(photo.id);
     setSavingId(null);
     if (!result.ok) return notify(result.message);
     updatePhotos((p) => p.map((x) => (x.id === photo.id ? result.value : x)));
-    // Only what was sent is saved: words typed while it was on its way stay a draft.
-    setDrafts((d) => {
-      const now = d[photo.id];
-      return now && !sameDraft(now, draft) && !sameDraft(now, draftOf(result.value)) ? d : without(d, photo.id);
-    });
+    // Only what was sent is saved: any edit made while it was on its way, even
+    // one back to the old words, stays a draft.
+    if ((draftVersions.current[photo.id] ?? 0) === sent) setDrafts((d) => without(d, photo.id));
     setToast('Saved');
   };
 
@@ -319,14 +324,17 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
           expandedId={expandedId}
           onExpand={(id) => setExpandedId((cur) => (cur === id ? null : id))}
           drafts={drafts}
-          onDraft={(photo, draft) =>
-            setDrafts((d) => {
-              const original = draftOf(photo);
-              if (draft.caption === original.caption && draft.signature === original.signature) return without(d, photo.id);
-              return { ...d, [photo.id]: draft };
-            })
-          }
-          onDiscard={(photo) => setDrafts((d) => without(d, photo.id))}
+          onDraft={(photo, draft) => {
+            bumpDraft(photo.id);
+            // Back to the stored words is no draft, unless a save is on its way:
+            // the stored words are about to change.
+            const clean = sameDraft(draft, draftOf(photo)) && !saving.current.has(photo.id);
+            setDrafts((d) => (clean ? without(d, photo.id) : { ...d, [photo.id]: draft }));
+          }}
+          onDiscard={(photo) => {
+            bumpDraft(photo.id);
+            setDrafts((d) => without(d, photo.id));
+          }}
           savingId={savingId}
           onSave={save}
           onDelete={remove}

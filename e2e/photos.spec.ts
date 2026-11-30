@@ -39,7 +39,7 @@ test.afterEach(async () => {
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
 /** A signed-in owner with one tree "Mom", optionally `rows` photo rows put straight into the database. */
-async function ownerTree(page: Page, { rows = 0, prefix = 'Row' } = {}) {
+async function ownerTree(page: Page, { rows = 0, prefix = 'Row' as string | null } = {}) {
   owner = await createTestOwner();
   const [slug] = await createTrees(owner, ['Mom']);
   const treeId = await treeIdOf(slug);
@@ -386,6 +386,32 @@ test.describe('writing on a photo', () => {
     await save.click();
     await expect(drawer(page).getByText('Unsaved')).toHaveCount(0);
     await expect.poll(async () => (await photoRows(treeId))[0].caption).toBe('Merry Christmas');
+  });
+
+  test('emptying the note while its save is on its way keeps the empty note, unsaved', async ({ page }) => {
+    const { slug, treeId } = await ownerTree(page, { rows: 1, prefix: null });
+    await openOwnTree(page, slug);
+    await drawer(page).getByRole('button', { name: 'Edit photo 1' }).click();
+    await expect(noteField(page)).toHaveValue('');
+    const save = drawer(page).getByRole('button', { name: 'Save', exact: true });
+    const write = await holdFirst(page, `${SUPABASE_URL}/rest/v1/photos?*`, 'PATCH');
+
+    await noteField(page).fill('Merry');
+    await save.click();
+    await expect.poll(write.isHeld).toBe(true);
+    // Back to the words the photo had before: still an edit, made after the save left.
+    await noteField(page).fill('');
+    await expect(drawer(page).getByText('Unsaved')).toBeVisible();
+    write.release();
+    await toast(page, 'Saved');
+    expect((await photoRows(treeId))[0].caption).toBe('Merry');
+    await expect(noteField(page)).toHaveValue('');
+    await expect(drawer(page).getByText('Unsaved')).toBeVisible();
+    await shot(page, 'emptied-while-saving');
+
+    await save.click();
+    await expect(drawer(page).getByText('Unsaved')).toHaveCount(0);
+    await expect.poll(async () => (await photoRows(treeId))[0].caption).toBeNull();
   });
 
   test('a new note shows on the tree at once, and visitors read it too', async ({ page, browser }) => {

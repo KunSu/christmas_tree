@@ -21,14 +21,15 @@ export async function treeIdOf(slug: string): Promise<string> {
 
 /**
  * Photo rows straight into the database, with paths but no files (Storage
- * URLs are answered locally anyway). Captions are `${prefix} 1`, `${prefix} 2`…
+ * URLs are answered locally anyway). Captions are `${prefix} 1`, `${prefix} 2`…,
+ * or none when `prefix` is null.
  */
-export async function insertPhotoRows(treeId: string, count: number, prefix = 'Row') {
+export async function insertPhotoRows(treeId: string, count: number, prefix: string | null = 'Row') {
   for (let i = 1; i <= count; i++) {
     const { error } = await admin()
       .schema('christmas_tree')
       .from('photos')
-      .insert({ tree_id: treeId, thumb_path: `${treeId}/fake-${i}-thumb.webp`, full_path: `${treeId}/fake-${i}-full.webp`, caption: `${prefix} ${i}` });
+      .insert({ tree_id: treeId, thumb_path: `${treeId}/fake-${i}-thumb.webp`, full_path: `${treeId}/fake-${i}-full.webp`, caption: prefix === null ? null : `${prefix} ${i}` });
     if (error) throw new Error(`insert row ${i}: ${error.message}`);
   }
 }
