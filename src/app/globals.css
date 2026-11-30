@@ -26,7 +26,8 @@
   /* Deep Emerald Dark */
   --foreground: #e0e0e0;
   --gold: #ffd700;
-  --font-family: 'LXGW WenKai', sans-serif;
+  /* Page default. The classic tree preset switches its subtree to LXGW WenKai. */
+  --font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
 @theme inline {
@@ -50,4 +51,17 @@ body {
 canvas {
   touch-action: none;
   /* Prevent default touch actions like scrolling */
+}
+/* Tree pages are one fixed screen; pages with content below the fold scroll normally. */
+body:has([data-scroll-page]) {
+  width: auto;
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The landing page's tree: the scene's edges fade into the page instead of ending in a box. */
+[data-hero-tree] canvas {
+  -webkit-mask-image: radial-gradient(closest-side, #000 70%, transparent);
+  mask-image: radial-gradient(closest-side, #000 70%, transparent);
 }

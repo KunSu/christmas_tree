@@ -6,9 +6,11 @@ import { currentTheme } from '../config/theme';
 
 interface LoadingScreenProps {
     started: boolean;
+    /** Cover only the parent box (a tree embedded in a page) instead of the screen. */
+    contained?: boolean;
 }
 
-const LoadingScreen: React.FC<LoadingScreenProps> = ({ started }) => {
+const LoadingScreen: React.FC<LoadingScreenProps> = ({ started, contained = false }) => {
     return (
         <AnimatePresence>
             {!started && (
@@ -16,7 +18,7 @@ const LoadingScreen: React.FC<LoadingScreenProps> = ({ started }) => {
                     initial={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.8, ease: "easeInOut" }}
-                    className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-[#001a13]"
+                    className={`${contained ? 'absolute z-10' : 'fixed z-[200]'} inset-0 flex flex-col items-center justify-center bg-[#001a13]`}
                     style={{ background: currentTheme.background }}
                 >
                     <motion.div
