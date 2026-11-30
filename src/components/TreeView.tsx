@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Experience from './Experience';
+import Experience, { type ExperienceLayout } from './Experience';
 import { TreeProvider } from '../tree/TreeContext';
 import { PRESET_STYLES } from '../tree/presets';
 import type { Tree } from '../tree/types';
@@ -11,11 +11,23 @@ import type { Tree } from '../tree/types';
  * `children` are page-level overlays (e.g. the visitor's way back to the
  * landing page) and get the preset's font too.
  */
-export default function TreeView({ tree, children }: { tree: Tree; children?: React.ReactNode }) {
+export default function TreeView({
+  tree,
+  layout = 'page',
+  children,
+}: {
+  tree: Tree;
+  /** `hero` fits the scene into its parent box (see Experience). */
+  layout?: ExperienceLayout;
+  children?: React.ReactNode;
+}) {
   return (
     <TreeProvider tree={tree}>
-      <div style={{ fontFamily: PRESET_STYLES[tree.preset].pageFontFamily }}>
-        <Experience />
+      <div
+        className={layout === 'hero' ? 'relative h-full' : undefined}
+        style={{ fontFamily: PRESET_STYLES[tree.preset].pageFontFamily }}
+      >
+        <Experience layout={layout} />
         {children}
       </div>
     </TreeProvider>

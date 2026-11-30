@@ -48,7 +48,7 @@ test('the tree page links back to the landing page to make your own tree', async
   await expect(link).toBeVisible();
   await link.click();
   await expect(page).toHaveURL(`${NEW_BASE_URL}/`);
-  await expect(page.getByRole('heading', { name: 'MinionAI Christmas Tree' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Make a Christmas tree for someone you love.' })).toBeVisible();
 });
 
 for (const slug of ['nosuchtree00', 'Not-A-Slug']) {

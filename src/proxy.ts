@@ -1,18 +1,16 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { updateSession } from './lib/supabase/proxy';
+import { LEGACY_HOST, LEGACY_TARGET, MAIN_ORIGIN, TREE_BY_HOST, hostOf } from './routing/hosts';
 
-/** Host -> tree slug, shown at the root path of that host. */
-const TREE_BY_HOST: Record<string, string> = {
-  'minionai-christmas-tree-minnie.vercel.app': 'minnie',
-  'minionai-christmas-tree-rose.vercel.app': 'rose',
-};
+/** Pages that need a signed-in owner. Sign-in happens only on the main domain. */
+const SIGNED_IN_PATHS = /^\/(start|trees|auth)(\/|$)/;
 
-/** Old domain; every path goes to the family tree's domain. */
-const LEGACY_HOST = 'christmastree-rose.vercel.app';
-const LEGACY_TARGET = 'https://minionai-christmas-tree-minnie.vercel.app/';
+/** Requests that never touch the session: build assets, static files, the cron endpoint. */
+const NO_SESSION_PATHS = /^\/(_next\/|assets\/|api\/cron\/|favicon\.ico$)/;
 
-export function proxy(request: NextRequest) {
-  const host = (request.headers.get('host') ?? '').toLowerCase().replace(/:\d+$/, '');
-  const { pathname } = request.nextUrl;
+export async function proxy(request: NextRequest) {
+  const host = hostOf(request.headers.get('host'));
+  const { pathname, search } = request.nextUrl;
 
   if (host === LEGACY_HOST) {
     // Vercel Cron calls the keep-alive endpoint on whichever domain is production.
@@ -21,11 +19,17 @@ export function proxy(request: NextRequest) {
   }
 
   const slug = TREE_BY_HOST[host];
-  if (slug && pathname === '/') {
-    const url = request.nextUrl.clone();
-    url.pathname = `/t/${slug}`;
-    return NextResponse.rewrite(url);
+  if (slug) {
+    // A tree's own domain only shows trees; nobody signs in there.
+    if (pathname === '/') {
+      const url = request.nextUrl.clone();
+      url.pathname = `/t/${slug}`;
+      return NextResponse.rewrite(url);
+    }
+    if (SIGNED_IN_PATHS.test(pathname)) return NextResponse.redirect(`${MAIN_ORIGIN}${pathname}${search}`);
+    return NextResponse.next();
   }
 
-  return NextResponse.next();
+  if (NO_SESSION_PATHS.test(pathname)) return NextResponse.next();
+  return updateSession(request);
 }

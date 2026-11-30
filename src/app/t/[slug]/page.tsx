@@ -1,7 +1,9 @@
 import { notFound } from 'next/navigation';
 import MakeYourOwnTreeLink from '../../../components/MakeYourOwnTreeLink';
+import PhotoCredits from '../../../components/PhotoCredits';
 import TreeStatus from '../../../components/TreeStatus';
 import TreeView from '../../../components/TreeView';
+import { DEMO_PHOTO_CREDITS, DEMO_SLUG } from '../../../tree/demoCredits';
 import { loadTree } from '../../../tree/loadTree';
 
 export default async function TreePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -18,6 +20,12 @@ export default async function TreePage({ params }: { params: Promise<{ slug: str
         <div className="fixed bottom-8 left-8 z-[110]">
           <MakeYourOwnTreeLink />
         </div>
+        {slug === DEMO_SLUG && (
+          // Bottom centre, between the two buttons, below everything else.
+          <div className="fixed bottom-1 left-1/2 z-[110] -translate-x-1/2">
+            <PhotoCredits credits={DEMO_PHOTO_CREDITS} />
+          </div>
+        )}
       </TreeView>
     </main>
   );

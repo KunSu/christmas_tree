@@ -9,6 +9,7 @@ loadEnvConfig(process.cwd());
 const MINNIE = 'minionai-christmas-tree-minnie.vercel.app';
 const ROSE = 'minionai-christmas-tree-rose.vercel.app';
 const LEGACY = 'christmastree-rose.vercel.app';
+const MAIN = 'minionai-christmas-tree.vercel.app';
 
 const get = (request: import('@playwright/test').APIRequestContext, path: string, host: string) =>
   request.get(path, { headers: { host }, maxRedirects: 0 });
@@ -37,6 +38,26 @@ test.describe('domain routing', () => {
       expect(res.headers()['location']).toBe(`https://${MINNIE}/`);
     });
   }
+
+  for (const host of [MINNIE, ROSE]) {
+    for (const path of ['/start', '/trees', '/auth/callback?code=abc']) {
+      test(`signing in happens on the main domain: ${host}${path} redirects there`, async ({ request }) => {
+        const res = await get(request, path, host);
+        expect(res.status()).toBe(307);
+        expect(res.headers()['location']).toBe(`https://${MAIN}${path}`);
+      });
+    }
+
+    test(`${host} tree links "Make your own tree" to the main domain`, async ({ request }) => {
+      const html = await (await get(request, '/t/e2ecollapsed', host)).text();
+      expect(html).toMatch(new RegExp(`href="https://${MAIN.replace(/\./g, '\\.')}/"[^>]*>Make your own tree<`));
+    });
+  }
+
+  test('on the main domain "Make your own tree" stays on the site', async ({ request }) => {
+    const html = await (await get(request, '/t/e2ecollapsed', MAIN)).text();
+    expect(html).toMatch(/href="\/"[^>]*>Make your own tree</);
+  });
 
   test('other hosts are left alone', async ({ request }) => {
     const res = await get(request, '/e2e/tree/minnie', 'example.com');

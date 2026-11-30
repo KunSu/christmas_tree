@@ -17,8 +17,16 @@ import VisionLayer from './VisionLayer';
 import GestureController from './GestureController';
 import { usePresetStyle } from '../tree/TreeContext';
 import PhotoAnnouncer from './PhotoAnnouncer';
+import GradientTitle from './GradientTitle';
 
-const Experience: React.FC = () => {
+/**
+ * `page`: the whole screen is the tree (heading, music, zoom).
+ * `hero`: the tree fills its parent box inside a scrolling page, so it has no
+ * heading or music of its own and leaves the mouse wheel to the page.
+ */
+export type ExperienceLayout = 'page' | 'hero';
+
+const Experience: React.FC<{ layout?: ExperienceLayout }> = ({ layout = 'page' }) => {
     const toggleMode = useStore((state) => state.toggleMode);
     const mode = useStore((state) => state.mode);
     const presetStyle = usePresetStyle();
@@ -69,17 +77,19 @@ const Experience: React.FC = () => {
 
     // Show fallback UI if WebGL is not supported
     if (webglStatus === 'unsupported') {
+        // In a page that has other content, just leave the tree out.
+        if (layout === 'hero') return null;
         return <WebGLFallback onRetry={handleRetry} />;
     }
 
     // Show loading while checking WebGL
     if (webglStatus === 'checking') {
-        return <LoadingScreen started={false} />;
+        return <LoadingScreen started={false} contained={layout === 'hero'} />;
     }
 
     return (
-        <div className="w-full h-screen relative">
-            <LoadingScreen started={started} />
+        <div className={`w-full relative ${layout === 'hero' ? 'h-full' : 'h-screen'}`}>
+            <LoadingScreen started={started} contained={layout === 'hero'} />
             
             {/* <VisionLayer />
             <GestureController /> */}
@@ -105,7 +115,7 @@ const Experience: React.FC = () => {
 
                 <OrbitControls
                     enablePan={false}
-                    enableZoom={true}
+                    enableZoom={layout === 'page'}
                     minDistance={isMobile ? 10 : 10}
                     maxDistance={isMobile ? 30 : 30}
                 />
@@ -113,18 +123,11 @@ const Experience: React.FC = () => {
 
             {/* UI Overlay */}
             <div className={`absolute top-8 left-0 w-full flex flex-col items-center pointer-events-none gap-4 px-4 transition-opacity duration-1000 ${started ? 'opacity-100' : 'opacity-0'}`}>
-                <h1 className={`${presetStyle.titleSizeClassName} font-bold text-center pointer-events-none break-words max-w-[90vw]`}
-                    style={{
-                        background: `linear-gradient(135deg, ${currentTheme.heading.gradient.join(', ')})`,
-                        WebkitBackgroundClip: 'text',
-                        WebkitTextFillColor: 'transparent',
-                        backgroundClip: 'text',
-                        textShadow: `0 0 20px ${currentTheme.heading.shadow}`,
-                        filter: `drop-shadow(0 2px 10px ${currentTheme.heading.glow})`,
-                        animation: 'glow 2s ease-in-out infinite alternate'
-                    }}>
-                    Merry Christmas
-                </h1>
+                {layout === 'page' && (
+                    <GradientTitle className={`${presetStyle.titleSizeClassName} text-center pointer-events-none break-words max-w-[90vw]`}>
+                        Merry Christmas
+                    </GradientTitle>
+                )}
                 <button
                     onClick={toggleMode}
                     aria-pressed={mode === 'CHAOS'}
@@ -134,17 +137,8 @@ const Experience: React.FC = () => {
                 </button>
             </div>
 
-            <style jsx>{`
-                @keyframes glow {
-                    from {
-                        filter: drop-shadow(0 2px 10px ${currentTheme.heading.glow});
-                    }
-                    to {
-                        filter: drop-shadow(0 2px 20px ${currentTheme.heading.shadow});
-                    }
-                }
-            `}</style>
-            <VideoOverlay />
+
+            {layout === 'page' && <VideoOverlay />}
             <PhotoAnnouncer />
         </div>
     );
