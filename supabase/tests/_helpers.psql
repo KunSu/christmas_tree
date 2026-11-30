@@ -70,6 +70,14 @@ exception when others then
   perform tests.ok(label, false, 'raised "' || sqlerrm || '"');
 end $$;
 
+-- Puts Storage objects into the bucket, as the photo insert trigger wants
+-- both files of a photo there first. Security definer so a test can call it
+-- as any role; the rows roll back with the file, no file is uploaded.
+create function tests.add_files(variadic paths text[])
+returns void language sql security definer set search_path = '' as $$
+  insert into storage.objects (bucket_id, name) select 'christmas-tree', p from unnest(paths) p
+$$;
+
 -- Two users: A owns the trees under test, B is the stranger.
 insert into auth.users (id, email, aud, role) values
   (:user_a, 'tree-test-a@example.test', 'authenticated', 'authenticated'),

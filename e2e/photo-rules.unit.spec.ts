@@ -56,6 +56,9 @@ test.describe('database errors in words', () => {
     );
     expect(photoErrorMessage({ code: 'P0001', message: 'site_photo_limit' })).toBe('This year’s trees are full');
     expect(photoErrorMessage({ code: 'P0001', message: 'tree_collapsed' })).toBe('This tree is collapsed. Restore it to add photos.');
+    expect(photoErrorMessage({ code: 'P0001', message: 'photo_files_missing' })).toBe(
+      'The upload was interrupted. Please add this photo again.',
+    );
     expect(photoErrorMessage({ code: '23514', message: 'new row violates check constraint "photos_caption_check"' })).toBe(
       'The note has something we can’t save. Check it and try again.',
     );

@@ -1,13 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { collapseTree, createTestOwner, createTrees, deleteTestOwner, signIn, type TestOwner } from './support/auth';
 import { openTree } from './support/scene';
+import { putPlaceholderFiles, removeOwnerFiles } from './support/photos';
 import { fetchRemoteTree, serveStorageLocally } from './support/supabase';
 import { NEW_BASE_URL, treeUrl } from './support/urls';
 
 /**
  * Collapsing and restoring a tree, as its owner and as a visitor. Owners are
  * throwaway (admin-API sessions) and deleted with their trees after each test.
- * Photos are database rows only; Storage URLs are answered locally.
+ * Photos are rows over placeholder files; Storage URLs are answered locally.
  */
 
 const shot = (page: Page, name: string) =>
@@ -16,14 +17,16 @@ const shot = (page: Page, name: string) =>
 let owner: TestOwner | undefined;
 
 test.afterEach(async () => {
-  if (owner) await deleteTestOwner(owner);
+  if (!owner) return;
+  await removeOwnerFiles(owner);
+  await deleteTestOwner(owner);
   owner = undefined;
 });
 
 const row = (page: Page, name: string) => page.getByRole('listitem', { name: `For ${name}` });
 const putAway = (page: Page) => page.getByRole('heading', { name: 'This tree has been put away' });
 
-/** An owner with trees, each with a few photo rows (no files), signed in on this page. */
+/** An owner with trees, each with a few photo rows (placeholder files), signed in on this page. */
 async function ownerWithTrees(page: Page, names: string[]) {
   owner = await createTestOwner();
   const slugs = await createTrees(owner, names);
@@ -32,6 +35,7 @@ async function ownerWithTrees(page: Page, names: string[]) {
     const { data: tree, error } = await db.from('trees').select('id').eq('slug', slug).single();
     if (error) throw new Error(`read tree: ${error.message}`);
     for (const i of [1, 2, 3]) {
+      await putPlaceholderFiles([`${tree.id}/t${i}.webp`, `${tree.id}/f${i}.webp`]);
       const { error: photoError } = await db
         .from('photos')
         .insert({ tree_id: tree.id, thumb_path: `${tree.id}/t${i}.webp`, full_path: `${tree.id}/f${i}.webp`, caption: `Note ${i}` });

@@ -78,6 +78,8 @@ export function photoErrorMessage(error: { code?: string; message?: string }): s
   if (m === 'tree_photo_limit') return TREE_FULL;
   if (m === 'site_photo_limit') return SITE_FULL;
   if (m === 'tree_collapsed') return 'This tree is collapsed. Restore it to add photos.';
+  // The files were swept as orphans before the row got in (supabase/README.md).
+  if (m === 'photo_files_missing') return 'The upload was interrupted. Please add this photo again.';
   if (error.code === '23514' && m.includes('photos_caption_check')) return 'The note has something we can’t save. Check it and try again.';
   if (error.code === '23514' && m.includes('photos_signed_by_check')) return 'The signature has something we can’t save. Check it and try again.';
   return 'Something went wrong. Check your connection and try again.';

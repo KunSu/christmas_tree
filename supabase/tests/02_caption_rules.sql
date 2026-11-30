@@ -6,16 +6,19 @@ begin;
 insert into christmas_tree.trees (id, owner_id, slug, name) values
   ('a0000000-0000-4000-a000-000000000001', :user_a, 'testcaptions', 'Captions');
 
--- Builds the insert A would send for one photo with this caption / signature.
+-- Builds the insert A would send for one photo with this caption / signature,
+-- after putting both its files in Storage.
 create function tests.photo_sql(caption text, signed_by text default null)
-returns text language sql as $$
-  select format(
+returns text language plpgsql as $$
+declare
+  t_path text := 'a0000000-0000-4000-a000-000000000001/' || gen_random_uuid() || '.webp';
+  f_path text := 'a0000000-0000-4000-a000-000000000001/' || gen_random_uuid() || '.webp';
+begin
+  perform tests.add_files(t_path, f_path);
+  return format(
     'insert into christmas_tree.photos (tree_id, thumb_path, full_path, caption, signed_by) values (%L, %L, %L, %L, %L)',
-    'a0000000-0000-4000-a000-000000000001',
-    'a0000000-0000-4000-a000-000000000001/' || gen_random_uuid() || '.webp',
-    'a0000000-0000-4000-a000-000000000001/' || gen_random_uuid() || '.webp',
-    caption, signed_by)
-$$;
+    'a0000000-0000-4000-a000-000000000001', t_path, f_path, caption, signed_by);
+end $$;
 
 :as_a
 -- Accepted

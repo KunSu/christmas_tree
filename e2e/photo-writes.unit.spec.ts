@@ -96,6 +96,13 @@ test.describe('adding a photo when a write fails', () => {
     expect(calls.removed).toEqual([calls.uploaded]);
   });
 
+  test('files swept before the row landed: the owner is asked to add the photo again', async () => {
+    const { client, calls } = fakeClient({ insert: { data: null, error: { code: 'P0001', message: 'photo_files_missing' }, status: 400 } });
+    const result = await addPhoto('t', prepared, client);
+    expect(result).toEqual({ ok: false, message: 'The upload was interrupted. Please add this photo again.' });
+    expect(calls.removed).toEqual([calls.uploaded]);
+  });
+
   test('after a refusal, a failed removal is tried again', async () => {
     const { client, calls } = fakeClient({
       insert: { data: null, error: { code: '23514', message: 'photos_caption_check' }, status: 400 },

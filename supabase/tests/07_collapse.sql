@@ -6,6 +6,7 @@ begin;
 
 :as_admin
 insert into christmas_tree.trees (id, owner_id, slug, name) values (:tree_a, :user_a, 'testcollapse', 'Collapse');
+select tests.add_files(:tree_a || '/t1.webp', :tree_a || '/f1.webp');
 insert into christmas_tree.photos (tree_id, thumb_path, full_path, caption, position) values
   (:tree_a, :tree_a || '/t1.webp', :tree_a || '/f1.webp', 'secret', 1);
 

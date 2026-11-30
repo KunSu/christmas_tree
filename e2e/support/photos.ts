@@ -20,16 +20,32 @@ export async function treeIdOf(slug: string): Promise<string> {
 }
 
 /**
- * Photo rows straight into the database, with paths but no files (Storage
- * URLs are answered locally anyway). Captions are `${prefix} 1`, `${prefix} 2`…,
- * or none when `prefix` is null.
+ * Placeholder files at these paths: the photo insert trigger refuses a row
+ * whose files are not in Storage. A few bytes each; Storage URLs are answered
+ * locally anyway. `removeOwnerFiles` takes them away again.
+ */
+export async function putPlaceholderFiles(paths: string[]) {
+  const storage = admin().storage.from(BUCKET);
+  for (const path of paths) {
+    const { error } = await storage.upload(path, new Blob(['placeholder'], { type: 'image/webp' }), { contentType: 'image/webp', upsert: true });
+    if (error) throw new Error(`upload ${path}: ${error.message}`);
+  }
+}
+
+/**
+ * Photo rows straight into the database, each after placeholder files for its
+ * paths. Captions are `${prefix} 1`, `${prefix} 2`…, or none when `prefix` is
+ * null.
  */
 export async function insertPhotoRows(treeId: string, count: number, prefix: string | null = 'Row') {
   for (let i = 1; i <= count; i++) {
+    const name = crypto.randomUUID();
+    const row = { tree_id: treeId, thumb_path: `${treeId}/${name}-thumb.webp`, full_path: `${treeId}/${name}-full.webp` };
+    await putPlaceholderFiles([row.thumb_path, row.full_path]);
     const { error } = await admin()
       .schema('christmas_tree')
       .from('photos')
-      .insert({ tree_id: treeId, thumb_path: `${treeId}/fake-${i}-thumb.webp`, full_path: `${treeId}/fake-${i}-full.webp`, caption: prefix === null ? null : `${prefix} ${i}` });
+      .insert({ ...row, caption: prefix === null ? null : `${prefix} ${i}` });
     if (error) throw new Error(`insert row ${i}: ${error.message}`);
   }
 }

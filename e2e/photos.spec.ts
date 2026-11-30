@@ -283,7 +283,10 @@ test.describe('adding photos: limits and failures', () => {
     await expect(drawer(page)).not.toContainText(/tree_photo_limit|P0001/);
     await shot(page, 'insert-failed');
     expect(await photoRows(treeId)).toHaveLength(20);
-    await expect.poll(() => treeFiles(treeId), { message: 'no file without a row' }).toEqual([]);
+    const rowFiles = (await photoRows(treeId)).flatMap((r) => [r.thumb_path, r.full_path]).sort();
+    await expect
+      .poll(async () => (await treeFiles(treeId)).map((f) => f.name).sort(), { message: 'no file without a row' })
+      .toEqual(rowFiles);
   });
 
   test('files of a lost answer stay, until the drawer opens 10 minutes later and finds no row for them', async ({ page }) => {
@@ -489,7 +492,7 @@ test.describe('arranging the tree', () => {
     expect(await rowNotes(page)).toEqual(expected);
     await shot(page, 'reordered-while-uploading');
     await expect.poll(async () => (await photoRows(treeId)).map((r) => r.caption)).toEqual(['Row 2', 'Row 3', 'Row 1', null, null, null]);
-    expect(await treeFiles(treeId)).toHaveLength(6);
+    expect(await treeFiles(treeId)).toHaveLength(12); // 6 photos, 2 files each
     await openOwnTree(page, slug);
     expect(await rowNotes(page)).toEqual(expected);
   });

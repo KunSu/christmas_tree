@@ -14,7 +14,7 @@ The database half of the public version. Everything lives in schema `christmas_t
 | `from('photos').insert({ tree_id, thumb_path, full_path, caption?, signed_by?, taken_on? })` | owner | Leave `position` out: the trigger appends the photo at the end. |
 | `from('photos').update({ caption, signed_by, position })` / `.delete()` | owner | Use `reorder_photos` for reordering, since positions are unique per tree. |
 
-Errors from rule checks come back with SQLSTATE `P0001` and one of these messages: `tree_limit`, `tree_photo_limit`, `tree_collapsed`, `site_photo_limit` (show “今年的树已经挂满啦”), `photo_path_outside_tree`, `invalid_photo_order`, `tree_not_found`. A caption, signature or name that breaks its rule fails with `23514` and the constraint name (`photos_caption_check`, `photos_signed_by_check`, `trees_name_check`).
+Errors from rule checks come back with SQLSTATE `P0001` and one of these messages: `tree_limit`, `tree_photo_limit`, `tree_collapsed`, `site_photo_limit` (show “今年的树已经挂满啦”), `photo_path_outside_tree`, `photo_files_missing` (a path is not an object in the bucket yet, or no longer: upload both files first), `invalid_photo_order`, `tree_not_found`. A caption, signature or name that breaks its rule fails with `23514` and the constraint name (`photos_caption_check`, `photos_signed_by_check`, `trees_name_check`).
 
 Caption rule (mirror it in the UI): 1–80 characters, at most 8 lines, only printable ASCII, newline, CJK unified ideographs (U+3400–4DBF, U+4E00–9FFF), CJK punctuation U+3000–3003, U+3008–3011, U+3014–301F, full-width punctuation U+FF01–FF0F, FF1A–FF20, FF3B–FF40, FF5B–FF5E, and – — ― ‘ ’ “ ” … ·. Signature: 1–20 characters, no control characters. Empty input should be sent as `null`, not `''`.
 

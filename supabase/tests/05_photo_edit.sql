@@ -10,6 +10,8 @@ begin;
 
 :as_admin
 insert into christmas_tree.trees (id, owner_id, slug, name) values (:tree_a, :user_a, 'testedit', 'Edit');
+select tests.add_files(:tree_a || '/t1.webp', :tree_a || '/f1.webp', :tree_a || '/t2.webp',
+                       :tree_a || '/f2.webp', :tree_a || '/t3.webp', :tree_a || '/f3.webp');
 insert into christmas_tree.photos (id, tree_id, thumb_path, full_path, caption, position) values
   (:p1, :tree_a, :tree_a || '/t1.webp', :tree_a || '/f1.webp', 'one', 1),
   (:p2, :tree_a, :tree_a || '/t2.webp', :tree_a || '/f2.webp', 'two', 2),

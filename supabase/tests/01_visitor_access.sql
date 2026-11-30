@@ -7,6 +7,11 @@ insert into christmas_tree.trees (id, owner_id, slug, name, style) values
   ('a0000000-0000-4000-a000-000000000001', :user_a, 'testvisible', 'Visible', 'rose'),
   ('a0000000-0000-4000-a000-000000000002', :user_a, 'testcollapsed', 'Collapsed', 'classic');
 update christmas_tree.trees set deleted_at = now() where slug = 'testcollapsed';
+select tests.add_files(
+  'a0000000-0000-4000-a000-000000000001/t1.webp', 'a0000000-0000-4000-a000-000000000001/f1.webp',
+  'a0000000-0000-4000-a000-000000000001/t2.webp', 'a0000000-0000-4000-a000-000000000001/f2.webp',
+  'a0000000-0000-4000-a000-000000000001/t3.webp', 'a0000000-0000-4000-a000-000000000001/f3.webp',
+  'a0000000-0000-4000-a000-000000000002/t.webp',  'a0000000-0000-4000-a000-000000000002/f.webp');
 -- Inserted out of order to prove get_tree sorts by position.
 insert into christmas_tree.photos (tree_id, thumb_path, full_path, caption, signed_by, position) values
   ('a0000000-0000-4000-a000-000000000001', 'a0000000-0000-4000-a000-000000000001/t3.webp', 'a0000000-0000-4000-a000-000000000001/f3.webp', '第三张', null, 3),
