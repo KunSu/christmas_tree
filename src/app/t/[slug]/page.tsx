@@ -1,8 +1,12 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import MakeYourOwnTreeLink from '../../../components/MakeYourOwnTreeLink';
+import { GLASS_PILL } from '../../../components/glass';
+import RestoreButton from '../../../components/owner/RestoreButton';
 import PhotoCredits from '../../../components/PhotoCredits';
 import TreeStatus from '../../../components/TreeStatus';
 import TreeView from '../../../components/TreeView';
+import { ownTreeBySlug } from '../../../owner/load';
 import { DEMO_PHOTO_CREDITS, DEMO_SLUG } from '../../../tree/demoCredits';
 import { loadTree } from '../../../tree/loadTree';
 import OwnerTreeView from '../../../components/owner/OwnerTreeView';
@@ -24,6 +28,24 @@ export default async function TreePage({ params }: { params: Promise<{ slug: str
   const lookup = await loadTree(slug);
   if (lookup.status === 'not-found') notFound();
   if (lookup.status === 'collapsed') {
+    // Only the owner gets anything to do here; everyone else sees the status alone.
+    const own = await ownTreeBySlug(slug);
+    if (own?.collapsed) {
+      return (
+        <TreeStatus
+          title="This tree has been put away"
+          detail={`You collapsed the tree for ${own.name}, so nobody can open its link. Its photos are safe, and it still counts toward your 3 trees.`}
+          actions={
+            <div className="flex flex-col items-center gap-3">
+              <RestoreButton treeId={own.id} label={`Restore the tree for ${own.name}`} />
+              <Link href="/trees" className={`${GLASS_PILL} px-6 py-2 text-sm`}>
+                Your trees
+              </Link>
+            </div>
+          }
+        />
+      );
+    }
     return <TreeStatus title="This tree has been put away" detail="Its owner has packed it up for now. Check back later." />;
   }
   return (

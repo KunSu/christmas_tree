@@ -1,11 +1,14 @@
+import type { ReactNode } from 'react';
 import { currentTheme } from '../config/theme';
 import MakeYourOwnTreeLink from './MakeYourOwnTreeLink';
 
 /**
  * Full-screen message in place of a tree (not found, collapsed). Looks like
- * the loading screen: theme background, the star, a soft glow.
+ * the loading screen: theme background, the star, a soft glow. Visitors get
+ * the way to a tree of their own; `actions` replaces that for someone who has
+ * something to do here (an owner restoring their tree).
  */
-export default function TreeStatus({ title, detail }: { title: string; detail: string }) {
+export default function TreeStatus({ title, detail, actions }: { title: string; detail: string; actions?: ReactNode }) {
   return (
     <main
       className="fixed inset-0 flex flex-col items-center justify-center px-6 text-center"
@@ -22,7 +25,7 @@ export default function TreeStatus({ title, detail }: { title: string; detail: s
           <h1 className="text-2xl md:text-3xl font-light tracking-widest text-white/90 italic">{title}</h1>
           <p className="max-w-md text-white/60 font-light leading-relaxed">{detail}</p>
         </div>
-        <MakeYourOwnTreeLink />
+        {actions ?? <MakeYourOwnTreeLink />}
       </div>
     </main>
   );

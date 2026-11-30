@@ -146,7 +146,7 @@ test('an owner with several trees gets the list, can copy links and add one more
 
   // Full: the button is off and one sentence says why.
   await expect(page.getByRole('button', { name: 'New tree' })).toBeDisabled();
-  await expect(page.getByText('You can have up to 3 trees.')).toBeVisible();
+  await expect(page.getByText('You can have up to 3 trees, collapsed ones included.')).toBeVisible();
   await shot(page, 'trees-full');
 });
 

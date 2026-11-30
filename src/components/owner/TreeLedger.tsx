@@ -5,10 +5,12 @@ import { useRouter } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { createClient } from '../../lib/supabase/client';
 import { MAX_TREES, type OwnedTree } from '../../owner/trees';
+import { collapseTree } from '../../tree/collapse';
 import { GLASS_PILL } from '../glass';
 import GradientTitle from '../GradientTitle';
 import CopyLinkButton from './CopyLinkButton';
 import NameTreeForm from './NameTreeForm';
+import RestoreButton from './RestoreButton';
 
 /**
  * "Your trees", one row per tree: who it is for, the link to send, and the
@@ -18,6 +20,7 @@ export default function TreeLedger({ trees, origin }: { trees: OwnedTree[]; orig
   const router = useRouter();
   const [naming, setNaming] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [collapsing, setCollapsing] = useState<OwnedTree | null>(null);
   const full = trees.length >= MAX_TREES;
 
   useEffect(() => {
@@ -26,6 +29,8 @@ export default function TreeLedger({ trees, origin }: { trees: OwnedTree[]; orig
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [naming]);
+
+  const closeCollapse = () => setCollapsing(null);
 
   useEffect(() => {
     if (!flash) return;
@@ -70,13 +75,13 @@ export default function TreeLedger({ trees, origin }: { trees: OwnedTree[]; orig
             </svg>
             New tree
           </button>
-          {full && <p className="text-xs font-light text-white/55">You can have up to 3 trees.</p>}
+          {full && <p className="text-xs font-light text-white/55">You can have up to 3 trees, collapsed ones included.</p>}
         </div>
       </header>
 
       <ul className="mt-8 space-y-4">
         {trees.map((t) => (
-          <TreeRow key={t.id} tree={t} url={`${origin}/t/${t.slug}`} flash={flash === t.slug} />
+          <TreeRow key={t.id} tree={t} url={`${origin}/t/${t.slug}`} flash={flash === t.slug} onCollapse={() => setCollapsing(t)} />
         ))}
       </ul>
 
@@ -105,11 +110,80 @@ export default function TreeLedger({ trees, origin }: { trees: OwnedTree[]; orig
           </div>
         </div>
       )}
+
+      {collapsing && (
+        <CollapseConfirm
+          tree={collapsing}
+          onCancel={closeCollapse}
+          onDone={() => {
+            closeCollapse();
+            router.refresh();
+          }}
+        />
+      )}
     </main>
   );
 }
 
-function TreeRow({ tree, url, flash }: { tree: OwnedTree; url: string; flash: boolean }) {
+/**
+ * "Collapse this tree?": says what happens (the link stops opening) and what
+ * does not (nothing is deleted, the tree keeps its place among the 3) before
+ * anything changes.
+ */
+function CollapseConfirm({ tree, onCancel, onDone }: { tree: OwnedTree; onCancel: () => void; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onCancel();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onCancel]);
+
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await collapseTree(tree.id);
+      onDone();
+    } catch {
+      setError('Couldn’t collapse the tree. Please try again.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 backdrop-blur-sm sm:items-center" onClick={() => !busy && onCancel()}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Collapse the tree for ${tree.name}`}
+        className="w-full max-w-md rounded-3xl border border-white/15 bg-[#001a13]/95 p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <GradientTitle as="h2" className="text-3xl sm:text-4xl">
+          Collapse this tree?
+        </GradientTitle>
+        <p className="mt-3 font-light leading-relaxed text-white/70">
+          The link to the tree for {tree.name} stops opening until you restore it. Nothing is deleted. A collapsed tree still counts toward your 3 trees.
+        </p>
+        <p role="alert" className="mt-3 min-h-5 text-xs font-light text-[#ffb4a8]">
+          {error}
+        </p>
+        <div className="mt-2 flex justify-end gap-2">
+          <button type="button" onClick={onCancel} disabled={busy} className="rounded-full px-4 py-2 text-sm font-light text-white/60 transition hover:text-white">
+            Cancel
+          </button>
+          <button type="button" onClick={confirm} disabled={busy} className={`${GLASS_PILL} px-6 py-2 text-sm disabled:opacity-40`}>
+            {busy ? 'Collapsing…' : 'Collapse'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TreeRow({ tree, url, flash, onCollapse }: { tree: OwnedTree; url: string; flash: boolean; onCollapse: () => void }) {
   return (
     <li
       aria-label={`For ${tree.name}`}
@@ -128,7 +202,7 @@ function TreeRow({ tree, url, flash }: { tree: OwnedTree; url: string; flash: bo
         </div>
         <div className="min-w-0 flex-1">
           {tree.collapsed ? (
-            <p className="text-sm font-light text-white/50">The link won’t open while the tree is collapsed.</p>
+            <p className="text-sm font-light text-white/50">The link won’t open while the tree is collapsed. It still counts toward your 3 trees.</p>
           ) : (
             <div className="flex min-w-0 items-center gap-2 rounded-full border border-white/15 bg-black/25 py-1 pl-4 pr-1">
               <span className="min-w-0 flex-1 truncate font-mono text-xs text-white/65" title={url}>
@@ -138,10 +212,22 @@ function TreeRow({ tree, url, flash }: { tree: OwnedTree; url: string; flash: bo
             </div>
           )}
         </div>
-        {!tree.collapsed && (
-          <Link href={`/t/${tree.slug}`} className={`${GLASS_PILL} self-start px-6 py-2 text-center text-sm sm:self-auto sm:text-base`}>
-            Open tree
-          </Link>
+        {tree.collapsed ? (
+          <RestoreButton treeId={tree.id} label={`Restore the tree for ${tree.name}`} className="self-start sm:self-auto" />
+        ) : (
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <Link href={`/t/${tree.slug}`} className={`${GLASS_PILL} px-6 py-2 text-center text-sm sm:text-base`}>
+              Open tree
+            </Link>
+            <button
+              type="button"
+              onClick={onCollapse}
+              aria-label={`Collapse the tree for ${tree.name}`}
+              className="rounded-full px-4 py-2 text-sm font-light text-white/55 transition hover:text-white"
+            >
+              Collapse
+            </button>
+          </div>
         )}
       </div>
     </li>
