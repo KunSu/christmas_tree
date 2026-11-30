@@ -1,26 +1,30 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { composeBackText } from '../src/tree/backText';
 import { inHangingOrder } from '../src/tree/order';
 import { minnieTree } from './fixtures/minnie';
-
-/** What master shows on the back of each family photo. */
-const oldPhotos: { id: string; description: string }[] = JSON.parse(
-  readFileSync(join(__dirname, '../public/assets/photos/photos.json'), 'utf8'),
-);
 
 test('back text is the message, a newline, " -- " and the signature', () => {
   expect(composeBackText('圣诞快乐', 'Kun')).toBe('圣诞快乐\n -- Kun');
   expect(composeBackText('圣诞快乐', null)).toBe('圣诞快乐');
 });
 
-test('every family photo shows the same back text as master, character for character', () => {
+/**
+ * Back text of the three shapes that exist: a plain message with a separate
+ * signature (1), a signature written by hand on its own line inside the message
+ * (8) and one written inline (10). Photos 8 and 10 have no separate signature.
+ */
+const expectedBackText: Record<number, string> = {
+  1: 'Sample message 1.\n -- Alex',
+  8: 'Sample message 8\nover three lines\nsigned by hand\n  -- Robin',
+  10: 'Sample message 10, signed inline -- Casey',
+};
+
+test('fixture photos show the expected back text, character for character', () => {
   const byPosition = new Map(minnieTree.photos.map((p) => [p.position, p]));
-  expect(byPosition.size).toBe(oldPhotos.length);
-  for (const old of oldPhotos) {
-    const photo = byPosition.get(Number(old.id))!;
-    expect(composeBackText(photo.message, photo.signature), `photo ${old.id}`).toBe(old.description);
+  expect(byPosition.size).toBe(18);
+  for (const [position, expected] of Object.entries(expectedBackText)) {
+    const photo = byPosition.get(Number(position))!;
+    expect(composeBackText(photo.message, photo.signature), `photo ${position}`).toBe(expected);
   }
 });
 

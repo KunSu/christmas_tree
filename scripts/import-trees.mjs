@@ -113,7 +113,7 @@ function loadFamilyTree() {
       takenOn: p.date ?? null,
     };
   });
-  // #8 ("\n  -- 秋婷") and #10 (" -- Cheng" without newline) are irregular: keep as written.
+  // #8 (hand-written signature on its own line) and #10 (signature inline, no newline) are irregular: keep as written.
   for (const p of photos) {
     const irregular = p.id === '8' || p.id === '10';
     if (irregular === Boolean(p.signedBy)) {

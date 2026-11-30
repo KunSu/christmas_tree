@@ -25,8 +25,8 @@ select tests.lives('80 Chinese characters are accepted (one hanzi counts as 1)',
 select tests.lives('8 lines are accepted', tests.photo_sql(E'1\n2\n3\n4\n5\n6\n7\n8'));
 select tests.lives('Chinese punctuation is accepted: ，。、！？“”《》…', tests.photo_sql('你好，世界。春、夏！真的？“娃娃”《书》…'));
 select tests.lives('English punctuation is accepted', tests.photo_sql($$Bob's hat (2023) - 100% fun! "Yes": ok; a/b?$$));
-select tests.lives('family caption #8 is accepted as is', tests.photo_sql(E'从上一张照片里的“娃娃”\n到现在怀里的真的baby\n这一路你真的好棒！！\n  -- 秋婷'));
-select tests.lives('family caption #10 is accepted as is', tests.photo_sql('jojo祝mini姨姨圣诞快乐 -- Cheng'));
+select tests.lives('hand-signed multi-line caption is accepted as is', tests.photo_sql(E'第一行\n第二行 with baby\n第三行！！\n  -- Robin'));
+select tests.lives('inline-signed caption is accepted as is', tests.photo_sql('祝你圣诞快乐 from the kids -- Casey'));
 select tests.lives('20-character signature is accepted', tests.photo_sql('hi', repeat('签', 20)));
 
 -- Rejected

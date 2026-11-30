@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import type { Tree } from '../../src/tree/types';
+import { FIXTURE_PHOTO_PREFIX } from '../fixtures/minnie';
+
+const FIXTURE_IMAGE = readFileSync(join(__dirname, '../fixtures/images/landscape.png'));
 
 /**
  * Open a tree page and wait until a visitor can use it: the loading screen is
@@ -7,6 +12,10 @@ import type { Tree } from '../../src/tree/types';
  */
 export async function openTree(page: Page, url: string, tree: Tree) {
   // Fixture trees use site paths, real trees absolute Storage URLs.
+  // Fixture photo paths exist nowhere on the site: answer them with the generated test image.
+  await page.route(`**${FIXTURE_PHOTO_PREFIX}*`, (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: FIXTURE_IMAGE, headers: { 'access-control-allow-origin': '*' } }),
+  );
   const pending = new Set(tree.photos.map((p) => new URL(p.thumbUrl, url).href));
   page.on('requestfinished', async (req) => {
     if (pending.has(req.url()) && (await req.response())?.ok()) pending.delete(req.url());
