@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 const dist = process.argv[2] ?? '.next';
 // Strings that exist only in the fixture route and fixture files.
-const markers = ['/e2e/tree', 'minnie-rose', 'minnie-18'];
+const markers = ['/e2e/tree', 'minnie-rose', 'minnie-18', 'e2ecollapsed'];
 
 const routes = Object.keys(JSON.parse(readFileSync(join(dist, 'server/app-paths-manifest.json'), 'utf8')));
 const leakedRoutes = routes.filter((r) => r.startsWith('/e2e'));

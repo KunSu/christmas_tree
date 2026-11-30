@@ -6,10 +6,10 @@ import type { Tree } from '../../src/tree/types';
  * gone and every thumbnail of the tree has been downloaded.
  */
 export async function openTree(page: Page, url: string, tree: Tree) {
-  const pending = new Set(tree.photos.map((p) => p.thumbUrl));
+  // Fixture trees use site paths, real trees absolute Storage URLs.
+  const pending = new Set(tree.photos.map((p) => new URL(p.thumbUrl, url).href));
   page.on('requestfinished', async (req) => {
-    const path = new URL(req.url()).pathname;
-    if (pending.has(path) && (await req.response())?.ok()) pending.delete(path);
+    if (pending.has(req.url()) && (await req.response())?.ok()) pending.delete(req.url());
   });
   await page.goto(url);
   await expect(page.getByText('Preparing for Christmas...')).toBeHidden({ timeout: 90_000 });
@@ -105,5 +105,27 @@ async function sampleFrame(page: Page) {
       return { r: 0, g: 0, b: 0, y: -1 };
     },
     { png, width },
+  );
+}
+
+/** Colour of one viewport pixel as it is on screen (canvas included). */
+export async function pixelAt(page: Page, x: number, y: number) {
+  const png = (await page.screenshot()).toString('base64');
+  const { width } = page.viewportSize()!;
+  return page.evaluate(
+    async ({ png, width, x, y }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const scale = img.width / width;
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const [r, g, b] = ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data;
+      return { r, g, b };
+    },
+    { png, width, x, y },
   );
 }

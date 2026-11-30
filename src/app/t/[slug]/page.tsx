@@ -1,0 +1,24 @@
+import { notFound } from 'next/navigation';
+import MakeYourOwnTreeLink from '../../../components/MakeYourOwnTreeLink';
+import TreeStatus from '../../../components/TreeStatus';
+import TreeView from '../../../components/TreeView';
+import { loadTree } from '../../../tree/loadTree';
+
+export default async function TreePage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const lookup = await loadTree(slug);
+  if (lookup.status === 'not-found') notFound();
+  if (lookup.status === 'collapsed') {
+    return <TreeStatus title="This tree has been put away" detail="Its owner has packed it up for now. Check back later." />;
+  }
+  return (
+    <main>
+      <TreeView tree={lookup.tree}>
+        {/* Bottom-left, across from the music button. */}
+        <div className="fixed bottom-8 left-8 z-[110]">
+          <MakeYourOwnTreeLink />
+        </div>
+      </TreeView>
+    </main>
+  );
+}

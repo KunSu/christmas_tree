@@ -142,6 +142,7 @@ const Ornaments: React.FC<OrnamentsProps> = ({ isMobile = false }) => {
                     <PhotoItem
                         key={photo.id}
                         url={photo.thumbUrl}
+                        fullUrl={photo.fullUrl}
                         description={composeBackText(photo.message, photo.signature)}
                         date={photo.date ?? undefined}
                         index={i}
