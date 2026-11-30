@@ -26,4 +26,15 @@ Public bucket `christmas-tree`: 1 MB per file, `image/webp` only. Paths are `<tr
 
 - `supabase db push --remote` applies `migrations/`. Never run `supabase config push` (it would overwrite the Auth settings).
 - `supabase/tests/run.sh` runs the SQL tests against the linked project as anon, user A and user B. Each file is one transaction ending in `ROLLBACK`; no data stays behind and no Storage file is touched. The 1500-photo site limit is intentionally not tested.
-- Import of the minnie, rose and demo trees: `node scripts/import-trees.mjs` (see the header of that file).
+- Import of the minnie, rose and demo trees: `node scripts/import-trees.mjs --work <scratch dir outside the repo>` (details in the file header). It needs `SUPABASE_SECRET_KEY` and `OWNER_EMAIL` in `.env.local`, macOS `sips` and `cwebp`, and is safe to rerun.
+
+## Image parameters
+
+Shared by the import script; the browser upload should match them.
+
+| | Long edge | Encoder |
+|---|---|---|
+| Full | 1600 px (never upscaled) | WebP q90, `-m 6 -sharp_yuv -metadata none`; lowered in steps of 5 only if a file would exceed 1 MB |
+| Thumb | 400 px | WebP q85, same flags |
+
+Before encoding, images are converted to sRGB and EXIF orientation is applied to the pixels; the WebP files carry no EXIF or ICC data. At q90 a 500 px crop of the full image is indistinguishable from the lossless resize (SSIM about 0.98).
