@@ -1,0 +1,76 @@
+-- Shared setup for every test file. Include it right after `begin;`.
+-- Everything here (helper schema, test users, results) is rolled back with the
+-- file's transaction, so nothing is left in the database.
+
+\set ON_ERROR_STOP 1
+\pset tuples_only on
+\pset format unaligned
+
+\set user_a '''aaaaaaaa-0000-4000-a000-00000000000a'''
+\set user_b '''bbbbbbbb-0000-4000-a000-00000000000b'''
+
+-- Role switches. `reset role` first: authenticated cannot SET ROLE anon.
+\set as_admin 'reset role; set local request.jwt.claims = '''';'
+\set as_anon 'reset role; set local role anon; set local request.jwt.claims = ''{"role":"anon"}'';'
+\set as_a 'reset role; set local role authenticated; set local request.jwt.claims = ''{"role":"authenticated","sub":"aaaaaaaa-0000-4000-a000-00000000000a"}'';'
+\set as_b 'reset role; set local role authenticated; set local request.jwt.claims = ''{"role":"authenticated","sub":"bbbbbbbb-0000-4000-a000-00000000000b"}'';'
+
+create schema tests;
+grant usage on schema tests to anon, authenticated;
+
+create table tests.results (
+  n      serial primary key,
+  passed boolean not null,
+  label  text not null,
+  detail text
+);
+grant select, insert on tests.results to anon, authenticated;
+grant usage on sequence tests.results_n_seq to anon, authenticated;
+
+-- All helpers are security invoker: they run as whichever role is active.
+create function tests.ok(label text, cond boolean, detail text default null)
+returns void language plpgsql as $$
+begin
+  insert into tests.results (passed, label, detail)
+  values (coalesce(cond, false), label, case when cond then null else coalesce(detail, 'condition was ' || coalesce(cond::text, 'null')) end);
+end $$;
+
+-- Passes when `sql` raises an error whose message matches `pattern`.
+create function tests.throws(label text, sql text, pattern text)
+returns void language plpgsql as $$
+begin
+  begin
+    execute sql;
+  exception when others then
+    perform tests.ok(label, sqlerrm ~* pattern, 'raised "' || sqlerrm || '", expected /' || pattern || '/');
+    return;
+  end;
+  perform tests.ok(label, false, 'no error raised, expected /' || pattern || '/');
+end $$;
+
+-- Passes when `sql` runs without error.
+create function tests.lives(label text, sql text)
+returns void language plpgsql as $$
+begin
+  execute sql;
+  perform tests.ok(label, true);
+exception when others then
+  perform tests.ok(label, false, 'raised "' || sqlerrm || '"');
+end $$;
+
+-- Passes when the DML in `sql` touches exactly `expected` rows.
+create function tests.affects(label text, sql text, expected int)
+returns void language plpgsql as $$
+declare n int;
+begin
+  execute sql;
+  get diagnostics n = row_count;
+  perform tests.ok(label, n = expected, 'affected ' || n || ' rows, expected ' || expected);
+exception when others then
+  perform tests.ok(label, false, 'raised "' || sqlerrm || '"');
+end $$;
+
+-- Two users: A owns the trees under test, B is the stranger.
+insert into auth.users (id, email, aud, role) values
+  (:user_a, 'tree-test-a@example.test', 'authenticated', 'authenticated'),
+  (:user_b, 'tree-test-b@example.test', 'authenticated', 'authenticated');
