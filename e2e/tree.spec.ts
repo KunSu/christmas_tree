@@ -167,7 +167,8 @@ test('the demo tree leads to making your own tree, below the tree and clear of t
   const music = page.getByRole('button', { name: /music/ }).locator('..');
   const [makeBox, musicBox] = await Promise.all([make, music].map(async (l) => (await l.boundingBox())!));
   expect(overlaps(makeBox, musicBox), 'Make your own tree over the music').toBe(false);
-  expect(makeBox.y + makeBox.height, 'Make your own tree on screen').toBeLessThanOrEqual(page.viewportSize()!.height);
+  expect(makeBox.y + makeBox.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await expect(page.getByRole('button', { name: 'Photo credits' })).toHaveCount(0);
   // Below the foot of the tree, not over it.
   const foot = await lowestTreeRow(page, [make, music]);
   expect(foot, 'tree found on screen').toBeGreaterThan(0);

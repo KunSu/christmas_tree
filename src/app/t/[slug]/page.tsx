@@ -92,7 +92,7 @@ export default async function TreePage({ params }: Props) {
         {slug === DEMO_SLUG && (
           // Only the demo invites a tree of your own; on someone's tree it would intrude. Bottom-left,
           // below the foot of the tree and level with the music button.
-          <div className="fixed bottom-2 left-4 z-[110] flex flex-col items-center gap-1 sm:bottom-4 sm:left-8">
+          <div className="fixed bottom-2 left-4 z-[110] sm:bottom-4 sm:left-8">
             <MakeYourOwnTreeLink />
           </div>
         )}

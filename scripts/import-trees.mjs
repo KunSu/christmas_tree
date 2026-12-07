@@ -2,9 +2,10 @@
 // One-off import of the three trees owned by OWNER_EMAIL:
 //   minnie  family tree   master:public/assets/photos      style classic
 //   rose    Rose's tree   a41e987:public/assets/photos     style rose
-//   demo    demo tree     Minion photos from Wikimedia Commons, style classic
+//   demo    demo tree     Kun's own Minion photos (--demo-photos), style classic
 //
-// Usage: node scripts/import-trees.mjs --work <scratch dir> [--only minnie,rose,demo] [--force]
+// Usage: node scripts/import-trees.mjs --work <scratch dir> [--only minnie,rose,demo]
+//          [--demo-photos <dir>] [--force]
 //
 // Runs only on a local machine with the secret key (SUPABASE_SECRET_KEY in
 // .env.local). No npm dependencies: images go through macOS `sips` (decode,
@@ -59,16 +60,20 @@ const OWNER_EMAIL = requireEnv('OWNER_EMAIL').toLowerCase();
 const WORK = path.resolve(args.work ?? fail('--work <dir> is required (scratch space outside the repo)'));
 const ONLY = args.only ? args.only.split(',') : ['minnie', 'rose', 'demo'];
 
-const COMMONS = 'https://upload.wikimedia.org/wikipedia/commons/';
-// One scene each; notes follow the caption rules (humanizer pass done).
+// Kun's own photos of the demo tree. The originals stay out of this public
+// repo: they are read from --demo-photos <dir> (or DEMO_PHOTOS_DIR). Position
+// 1 hangs at the top, so the Christmas ones come first. Notes follow the
+// caption rules (humanizer pass done).
 const DEMO_PHOTOS = [
-  { file: '4/43/Minion_Xmas_Tree_1_%2823803541903%29.jpg', caption: 'Our first Christmas in the new flat, and you insisted the Minion go on top.', signedBy: 'J.' },
-  { file: '2/26/%D0%A2%D0%BE%D1%80%D1%82%D0%B0_%D0%9C%D0%B8%D1%9A%D0%BE%D0%BD%2C_Minion_cake.jpg', caption: "You turned 30 and ate the Minion's goggles before anything else.", signedBy: 'Little Bear' },
-  { file: '3/32/Our_minions_are_one_of_our_popular_combinations%21%21_Banana_Bongo_and_Bubblegum_ice-cream%21_%2819383502011%29.jpg', caption: 'On our first date you got two scoops and gave me the one with the eyes.', signedBy: 'M.' },
-  { file: '1/11/VietJet_Airlines_VN-A650_A320_in_Cam_Ranh_Airport_with_Minions_Livery.jpg', caption: 'We missed our flight, so they put us on the yellow plane instead.', signedBy: 'K.' },
-  { file: '3/3b/Keloy.JPG', caption: 'You made this the week we met, and one eye is still loose.', signedBy: 'R.' },
-  { file: '0/04/Minion_stumps_in_Izmail%2C_2020.02.09.jpg', caption: 'It snowed for the first time that winter, and you named every one of them.', signedBy: 'Mom' },
-  { file: '7/7f/Minion_-_Paynes_Find.jpg', caption: 'Six hours of desert road, and he was the only one who waved.', signedBy: null },
+  { file: '08.jpg', caption: 'Nothing in my stocking beats you.' },
+  { file: '05.jpg', caption: 'Warmest hug of the year, saved for you.' },
+  { file: '07.jpg', caption: 'Always on the lookout for you.' },
+  { file: '04.jpg', caption: 'You always find the secret way in. I just follow.' },
+  { file: '06.jpg', caption: 'Holding on to you like he holds that banana.' },
+  { file: '03.jpg', caption: 'Every trip with us: one rows, one shouts, one enjoys the ride.' },
+  { file: '09.jpg', caption: 'Golden afternoons are better with you.' },
+  { file: '02.jpg', caption: 'Give me you, a beach chair and that one song on repeat.' },
+  { file: '01.jpg', caption: 'Pool days with you are my favorite kind of mess.' },
 ];
 
 const TREES = {
@@ -139,60 +144,22 @@ function loadRoseTree() {
   }));
 }
 
-async function loadDemoTree() {
-  const dir = path.join(WORK, 'demo-src');
-  fs.mkdirSync(dir, { recursive: true });
-  const credits = [];
-  const photos = [];
-  for (const [index, p] of DEMO_PHOTOS.entries()) {
-    const ext = path.extname(p.file).toLowerCase();
-    const file = path.join(dir, `${index + 1}${ext}`);
-    if (!fs.existsSync(file)) {
-      fs.writeFileSync(file, await downloadWithRetry(COMMONS + p.file));
-    }
-    credits.push({ position: index + 1, ...(await commonsCredit(p.file)) });
-    photos.push({
-      id: String(index + 1),
+function loadDemoTree() {
+  const dir = path.resolve(args['demo-photos'] ?? process.env.DEMO_PHOTOS_DIR
+    ?? fail('--demo-photos <dir> (or DEMO_PHOTOS_DIR) is required for the demo tree'));
+  return DEMO_PHOTOS.map((p, index) => {
+    const file = path.join(dir, p.file);
+    if (!fs.existsSync(file)) fail(`demo photo ${file} is missing`);
+    return {
+      id: p.file,
       source: () => fs.readFileSync(file),
-      ext,
+      ext: path.extname(p.file).toLowerCase(),
       caption: p.caption,
-      signedBy: p.signedBy,
+      signedBy: null,
       position: index + 1,
       takenOn: null,
-    });
-  }
-  fs.writeFileSync(path.join(WORK, 'demo-credits.json'), JSON.stringify(credits, null, 2));
-  return photos;
-}
-
-// Wikimedia rate-limits bursts (HTTP 429); back off and retry.
-async function downloadWithRetry(url) {
-  for (let attempt = 1; ; attempt++) {
-    const res = await fetch(url, { headers: { 'user-agent': 'christmas-tree-import/1.0' } });
-    if (res.ok) return Buffer.from(await res.arrayBuffer());
-    if (res.status !== 429 || attempt === 6) throw new Error(`download ${url}: HTTP ${res.status}`);
-    const wait = Number(res.headers.get('retry-after')) || 5 * attempt;
-    await new Promise((r) => setTimeout(r, wait * 1000));
-  }
-}
-
-async function commonsCredit(file) {
-  const title = 'File:' + decodeURIComponent(file.split('/').pop());
-  const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=extmetadata&titles=' + encodeURIComponent(title);
-  try {
-    const res = await fetch(url, { headers: { 'user-agent': 'christmas-tree-import/1.0' } });
-    const page = Object.values((await res.json()).query.pages)[0];
-    const meta = page.imageinfo?.[0]?.extmetadata ?? {};
-    const strip = (s) => s?.value?.replace(/<[^>]+>/g, '').trim() ?? null;
-    return {
-      title,
-      page: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(title.replace(/ /g, '_')),
-      artist: strip(meta.Artist),
-      license: strip(meta.LicenseShortName),
     };
-  } catch (err) {
-    return { title, error: err.message };
-  }
+  });
 }
 
 function splitSignature(description) {
@@ -472,7 +439,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--force') out.force = true;
-    else if (a === '--work' || a === '--only') out[a.slice(2)] = argv[++i];
+    else if (a === '--work' || a === '--only' || a === '--demo-photos') out[a.slice(2)] = argv[++i];
     else fail(`unknown argument ${a}`);
   }
   return out;
