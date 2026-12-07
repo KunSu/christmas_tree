@@ -1,7 +1,7 @@
 # Glossary
 
 - **Tree**: one 3D Christmas tree page with up to 20 photos hanging on it. An Owner can have up to 3, counting the Deleted ones still in their 30 days (a Tree past its 30 days, or deleted permanently, takes no place).
-- **Demo tree**: the public sample Tree at `/t/demo`, of the owner's own photos. It is the only Tree with a "Make your own tree" link (bottom-left); someone's own Tree never shows one.
+- **Demo tree**: the public sample Tree at `/t/demo`, of nine Minion photos Kun took (so there are no photo credits). The landing page shows its photos too. It is the only Tree with a "Make your own tree" link (bottom-left); someone's own Tree never shows one. Its photos, as the WebP files visitors get, and its notes are in `scripts/demo-photos/`, which `scripts/import-trees.mjs` uploads.
 - **Owner**: the signed-in person who made a Tree. Only the Owner can add, edit, reorder, remove photos or delete the Tree.
 - **Visitor**: anyone who opens a Tree through its Share link. Visitors need no account and can only look.
 - **Share link**: the unguessable address of a Tree. Whoever has it can see the Tree; whoever does not cannot find it.

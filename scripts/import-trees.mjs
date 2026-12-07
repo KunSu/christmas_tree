@@ -2,7 +2,7 @@
 // One-off import of the three trees owned by OWNER_EMAIL:
 //   minnie  family tree   master:public/assets/photos      style classic
 //   rose    Rose's tree   a41e987:public/assets/photos     style rose
-//   demo    demo tree     Minion photos from Wikimedia Commons, style classic
+//   demo    demo tree     scripts/demo-photos (Kun's Minion photos, as WebP), style classic
 //
 // Usage: node scripts/import-trees.mjs --work <scratch dir> [--only minnie,rose,demo] [--force]
 //
@@ -59,17 +59,11 @@ const OWNER_EMAIL = requireEnv('OWNER_EMAIL').toLowerCase();
 const WORK = path.resolve(args.work ?? fail('--work <dir> is required (scratch space outside the repo)'));
 const ONLY = args.only ? args.only.split(',') : ['minnie', 'rose', 'demo'];
 
-const COMMONS = 'https://upload.wikimedia.org/wikipedia/commons/';
-// One scene each; notes follow the caption rules (humanizer pass done).
-const DEMO_PHOTOS = [
-  { file: '4/43/Minion_Xmas_Tree_1_%2823803541903%29.jpg', caption: 'Our first Christmas in the new flat, and you insisted the Minion go on top.', signedBy: 'J.' },
-  { file: '2/26/%D0%A2%D0%BE%D1%80%D1%82%D0%B0_%D0%9C%D0%B8%D1%9A%D0%BE%D0%BD%2C_Minion_cake.jpg', caption: "You turned 30 and ate the Minion's goggles before anything else.", signedBy: 'Little Bear' },
-  { file: '3/32/Our_minions_are_one_of_our_popular_combinations%21%21_Banana_Bongo_and_Bubblegum_ice-cream%21_%2819383502011%29.jpg', caption: 'On our first date you got two scoops and gave me the one with the eyes.', signedBy: 'M.' },
-  { file: '1/11/VietJet_Airlines_VN-A650_A320_in_Cam_Ranh_Airport_with_Minions_Livery.jpg', caption: 'We missed our flight, so they put us on the yellow plane instead.', signedBy: 'K.' },
-  { file: '3/3b/Keloy.JPG', caption: 'You made this the week we met, and one eye is still loose.', signedBy: 'R.' },
-  { file: '0/04/Minion_stumps_in_Izmail%2C_2020.02.09.jpg', caption: 'It snowed for the first time that winter, and you named every one of them.', signedBy: 'Mom' },
-  { file: '7/7f/Minion_-_Paynes_Find.jpg', caption: 'Six hours of desert road, and he was the only one who waved.', signedBy: null },
-];
+// The demo tree is public, so its photos are in the repo, as the very WebP
+// files visitors get (made once by encodePhoto from Kun's originals, which
+// are not committed): scripts/demo-photos/<name>-full.webp and -thumb.webp.
+// photos.json lists them top of the tree first, with their notes.
+const DEMO_DIR = path.join(ROOT, 'scripts', 'demo-photos');
 
 const TREES = {
   minnie: { name: 'Minnie', style: 'classic', load: () => loadFamilyTree() },
@@ -139,60 +133,20 @@ function loadRoseTree() {
   }));
 }
 
-async function loadDemoTree() {
-  const dir = path.join(WORK, 'demo-src');
-  fs.mkdirSync(dir, { recursive: true });
-  const credits = [];
-  const photos = [];
-  for (const [index, p] of DEMO_PHOTOS.entries()) {
-    const ext = path.extname(p.file).toLowerCase();
-    const file = path.join(dir, `${index + 1}${ext}`);
-    if (!fs.existsSync(file)) {
-      fs.writeFileSync(file, await downloadWithRetry(COMMONS + p.file));
-    }
-    credits.push({ position: index + 1, ...(await commonsCredit(p.file)) });
-    photos.push({
-      id: String(index + 1),
-      source: () => fs.readFileSync(file),
-      ext,
-      caption: p.caption,
-      signedBy: p.signedBy,
-      position: index + 1,
-      takenOn: null,
-    });
-  }
-  fs.writeFileSync(path.join(WORK, 'demo-credits.json'), JSON.stringify(credits, null, 2));
-  return photos;
-}
-
-// Wikimedia rate-limits bursts (HTTP 429); back off and retry.
-async function downloadWithRetry(url) {
-  for (let attempt = 1; ; attempt++) {
-    const res = await fetch(url, { headers: { 'user-agent': 'christmas-tree-import/1.0' } });
-    if (res.ok) return Buffer.from(await res.arrayBuffer());
-    if (res.status !== 429 || attempt === 6) throw new Error(`download ${url}: HTTP ${res.status}`);
-    const wait = Number(res.headers.get('retry-after')) || 5 * attempt;
-    await new Promise((r) => setTimeout(r, wait * 1000));
-  }
-}
-
-async function commonsCredit(file) {
-  const title = 'File:' + decodeURIComponent(file.split('/').pop());
-  const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=extmetadata&titles=' + encodeURIComponent(title);
-  try {
-    const res = await fetch(url, { headers: { 'user-agent': 'christmas-tree-import/1.0' } });
-    const page = Object.values((await res.json()).query.pages)[0];
-    const meta = page.imageinfo?.[0]?.extmetadata ?? {};
-    const strip = (s) => s?.value?.replace(/<[^>]+>/g, '').trim() ?? null;
-    return {
-      title,
-      page: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(title.replace(/ /g, '_')),
-      artist: strip(meta.Artist),
-      license: strip(meta.LicenseShortName),
-    };
-  } catch (err) {
-    return { title, error: err.message };
-  }
+function loadDemoTree() {
+  const list = JSON.parse(fs.readFileSync(path.join(DEMO_DIR, 'photos.json'), 'utf8'));
+  return list.map((p, index) => ({
+    id: p.name,
+    // Already encoded: uploaded byte for byte.
+    encoded: () => ({
+      full: fs.readFileSync(path.join(DEMO_DIR, `${p.name}-full.webp`)),
+      thumb: fs.readFileSync(path.join(DEMO_DIR, `${p.name}-thumb.webp`)),
+    }),
+    caption: p.caption,
+    signedBy: null,
+    position: index + 1,
+    takenOn: null,
+  }));
 }
 
 function splitSignature(description) {
@@ -213,7 +167,7 @@ async function importTree(slug, spec, ownerId) {
 
   // Encode.
   const encoded = sources.map((p) => {
-    const img = encodePhoto(p.source(), p.ext);
+    const img = p.encoded ? committedPhoto(p.encoded()) : encodePhoto(p.source(), p.ext);
     return {
       ...p,
       ...img,
@@ -384,6 +338,29 @@ function encodePhoto(buffer, ext) {
   return { ...meta, full, thumb, fullHash: sha256(full).slice(0, 32), thumbHash: sha256(thumb).slice(0, 32) };
 }
 
+
+// A photo kept in the repo already encoded: the same shape as encodePhoto's result.
+function committedPhoto({ full, thumb }) {
+  for (const [kind, bytes] of [['full', full], ['thumb', thumb]]) {
+    if (bytes.length > MAX_FILE_BYTES) throw new Error(`committed ${kind} image is above 1 MB`);
+  }
+  const { width, height } = sipsInfoOf(full);
+  return {
+    width, height, sourceBytes: full.length, full, thumb,
+    fullQuality: 'committed', thumbQuality: 'committed',
+    fullHash: sha256(full).slice(0, 32), thumbHash: sha256(thumb).slice(0, 32),
+  };
+}
+
+function sipsInfoOf(bytes) {
+  const file = path.join(WORK, `probe-${process.pid}.webp`);
+  fs.writeFileSync(file, bytes);
+  try {
+    return sipsInfo(file);
+  } finally {
+    fs.rmSync(file);
+  }
+}
 
 function sipsInfo(file) {
   const out = run('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', '-g', 'orientation', file]);

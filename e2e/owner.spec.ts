@@ -49,18 +49,35 @@ test('the landing page opens on one sentence, Google and the real demo tree', { 
   await expect(page.getByRole('button', { name: 'Memories' })).toHaveCount(0);
 });
 
-test('further down: three steps, the demo tree link and privacy', async ({ page }) => {
-  await openLanding(page);
+test('further down: three steps of the demo tree\'s own photos, the demo tree link and privacy, no photo credits', async ({ page }) => {
+  const demo = await openLanding(page);
+  // The demo tree is Kun's nine photos; the landing page shows them, not pictures of its own.
+  expect(demo.photos).toHaveLength(9);
   for (const step of ['Pick the photos', 'Write them a line', 'Send the link']) {
     await expect(page.getByRole('heading', { name: step })).toBeVisible();
   }
+  const demoThumbs = new Set(demo.photos.map((p) => p.thumbUrl));
+  const srcs = await page.locator('section img').evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).src));
+  // Step 1: seven of them in two rows with the "+"; step 2: the top photo, with its note.
+  expect(srcs).toHaveLength(8);
+  for (const src of srcs) expect(demoThumbs.has(src), `${src} is a demo tree photo`).toBe(true);
+  await expect(page.getByText(demo.photos[0].message)).toBeVisible();
   // Step 3 is a link card to the demo tree, with no tree of its own.
-  await expect(page.getByRole('link', { name: /Open the demo tree/ })).toHaveAttribute('href', '/t/demo');
+  const demoLink = page.getByRole('link', { name: /Open the demo tree/ });
+  await expect(demoLink).toHaveAttribute('href', '/t/demo');
   await expect(page.locator('canvas')).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Privacy' }).first()).toHaveAttribute('href', '/privacy');
-  await expect(page.locator('footer')).toContainText('A MinionAI project');
+  await expect(page.locator('footer')).toHaveText('A MinionAI project');
+  // The photos are Kun's own: nothing to credit, here or on the demo tree.
+  await expect(page.getByRole('button', { name: 'Photo credits' })).toHaveCount(0);
   // Nothing about counts or limits.
   await expect(page.locator('body')).not.toContainText(/\b20\b|\/ 80|up to \d|limit/i);
+
+  await demoLink.click();
+  await expect(page).toHaveURL(`${NEW_BASE_URL}/t/demo`);
+  await expect(page.getByText('Preparing for Christmas...')).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Make your own tree' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Photo credits' })).toHaveCount(0);
 });
 
 test('the privacy page says what is kept, who sees it and how to delete it', async ({ page }) => {

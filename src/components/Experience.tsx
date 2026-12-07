@@ -17,6 +17,7 @@ import VisionLayer from './VisionLayer';
 import GestureController from './GestureController';
 import { usePresetStyle } from '../tree/TreeContext';
 import PhotoAnnouncer from './PhotoAnnouncer';
+import { CloseUpCamera, SceneProbe } from './SceneRig';
 import GradientTitle from './GradientTitle';
 import { usePageLoad } from './landing/PageLoader';
 
@@ -37,6 +38,8 @@ const Experience: React.FC<{ layout?: ExperienceLayout; fill?: boolean }> = ({ l
     const mode = useStore((state) => state.mode);
     const presetStyle = usePresetStyle();
     const isMobile = useIsMobile();
+    // A phone's owner, editing: the camera comes close (CloseUpCamera) and the heading steps aside for the tree.
+    const closeUp = useStore((state) => state.closeUp) && isMobile && layout === 'page';
     const { active, progress } = useProgress();
     const [started, setStarted] = useState(false);
     // A page-wide loading screen covers this tree: it does not draw its own.
@@ -131,15 +134,19 @@ const Experience: React.FC<{ layout?: ExperienceLayout; fill?: boolean }> = ({ l
                 </EffectComposer>
 
                 <OrbitControls
+                    makeDefault
                     enablePan={false}
                     enableZoom={layout === 'page'}
                     minDistance={isMobile ? 10 : 10}
                     maxDistance={isMobile ? 30 : 30}
                 />
+                {/* Only a phone's owner page needs it: on a computer the drawer sits beside the tree. */}
+                <CloseUpCamera enabled={isMobile && layout === 'page'} />
+                <SceneProbe />
             </Canvas>
 
             {/* UI Overlay */}
-            <div className={`absolute top-8 left-0 w-full flex flex-col items-center pointer-events-none gap-4 px-4 transition-opacity duration-1000 ${started ? 'opacity-100' : 'opacity-0'}`}>
+            <div inert={closeUp} className={`absolute top-8 left-0 w-full flex flex-col items-center pointer-events-none gap-4 px-4 transition-opacity ${closeUp ? 'duration-300 opacity-0 [&_*]:!pointer-events-none' : `duration-1000 ${started ? 'opacity-100' : 'opacity-0'}`}`}>
                 {layout === 'page' && (
                     <GradientTitle className={`${presetStyle.titleSizeClassName} text-center pointer-events-none break-words max-w-[90vw]`}>
                         Merry Christmas

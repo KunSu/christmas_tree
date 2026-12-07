@@ -106,7 +106,8 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <>
           <Step n={1} title={COPY.s1t} body={COPY.s1b}>
             <div className="mx-auto grid max-w-[360px] grid-cols-4 gap-2 sm:gap-3">
-              {photos.map((p, i) => {
+              {/* Two rows of four: seven photos and the "+" to add one. */}
+              {photos.slice(0, 7).map((p, i) => {
                 const picked = [0, 1, 2, 3, 5].includes(i);
                 return (
                   <div key={p.id} className={`relative aspect-square overflow-hidden rounded-xl ${picked ? 'ring-2 ring-[#FFD700]' : 'opacity-55'}`}>
@@ -181,9 +182,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <p className="text-2xl font-light text-white/90 md:text-3xl">{COPY.final}</p>
         <div className="mt-7 flex justify-center [&>div]:items-center">{cta(false)}</div>
       </section>
-      <footer className="flex flex-col items-center gap-2 pb-6 pt-10 text-center text-xs text-white/35">
-        <span>A MinionAI project</span>
-      </footer>
+      <footer className="pb-6 pt-10 text-center text-xs text-white/35">A MinionAI project</footer>
     </OwnerPage>
     </PageLoader>
   );
