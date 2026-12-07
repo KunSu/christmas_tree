@@ -6,18 +6,12 @@ const VideoOverlay: React.FC = () => {
     const [isPlaying, setIsPlaying] = useState(false);
     const [readyToPlay, setReadyToPlay] = useState(false);
     const [hasError, setHasError] = useState(false);
-    const [isLoaded, setIsLoaded] = useState(false);
     const videoRef = useRef<HTMLVideoElement>(null);
 
     // Handle video load errors gracefully
     const handleVideoError = useCallback(() => {
         console.warn('Video failed to load - music will not be available');
         setHasError(true);
-    }, []);
-
-    // Handle video loaded successfully
-    const handleVideoLoaded = useCallback(() => {
-        setIsLoaded(true);
     }, []);
 
     const toggleAudio = () => {
@@ -91,16 +85,17 @@ const VideoOverlay: React.FC = () => {
         <>
             <video
                 ref={videoRef}
-                src={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/assets/merryChristmasMrLawrence.mp4`}
+                src="/assets/merryChristmasMrLawrence.mp4"
                 style={{ display: 'none' }}
                 loop
                 playsInline
                 preload="auto"
                 onError={handleVideoError}
-                onLoadedData={handleVideoLoaded}
             />
 
-            <div className={`fixed bottom-8 right-8 z-[110] flex items-center gap-4 pointer-events-none transition-opacity duration-500 ${isLoaded ? 'opacity-100' : 'opacity-0'}`}>
+            {/* Shown before the music has loaded: Safari on an iPhone loads no media data until a tap, so
+                waiting for it (loadeddata) hid the button for good there. Tapping it loads and plays. */}
+            <div className="fixed bottom-8 right-8 z-[110] flex items-center gap-4 pointer-events-none">
                 {/* Musical Symbol */}
                 <div className="transition-all duration-700 opacity-100 translate-x-0">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={`text-white/60 ${isPlaying ? 'animate-bounce' : ''}`}>
