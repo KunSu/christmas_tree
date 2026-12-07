@@ -1,8 +1,7 @@
-# Progress: public version (feat/0002-public)
+# Progress
 
 ## Status
-
-Tickets 01–08 are done and on `feat/0002-public`. 150 tests pass (1 phone-only test skipped on a computer). A preview deployment passed a smoke test. Pre-merge cleanup (ticket 09) is done: private photos removed from the repo, GitHub Pages turned into a redirect site, docs and PR media prepared. Not yet done: PR, review, `vercel --prod`, domain checks (all by the orchestrator / Kun).
+PR #1 (`feat/0002-public`) is merged and live at https://minionai-christmas-tree.vercel.app. Work now is PR #2 (`feat/0003-demo-edit`): the Demo tree's photos from Kun, and a tree that follows the owner's drawer (on a phone the camera comes closer; a user's own turn or zoom stops the camera and the tree from moving on their own).
 
 ## Decisions
 
