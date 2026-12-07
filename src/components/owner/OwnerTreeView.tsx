@@ -324,6 +324,23 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
     setToast('Tree restored');
   };
 
+  // The tree follows the drawer: the photo open in it is highlighted and turned to the camera,
+  // and on a phone the camera comes closer while the drawer is open (see SceneRig).
+  const highlightedId = open && !deleted && photos.some((p) => p.id === expandedId) ? expandedId : null;
+  useEffect(() => {
+    useStore.getState().setHighlightedPhotoId(highlightedId);
+  }, [highlightedId]);
+  useEffect(() => {
+    useStore.getState().setCloseUp(open && !deleted);
+  }, [open, deleted]);
+  useEffect(
+    () => () => {
+      useStore.getState().setHighlightedPhotoId(null);
+      useStore.getState().setCloseUp(false);
+    },
+    [],
+  );
+
   const tall = open && expandedId !== null && !deleted;
   // The scene keeps clear of the drawer: to its left on a computer, above it on a phone.
   const sceneBox = open ? 'bottom-[var(--sheet)] md:bottom-0 md:right-[400px]' : 'bottom-16 md:bottom-0 md:right-0';

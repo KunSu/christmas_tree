@@ -9,6 +9,9 @@ import { usePresetStyle } from '../tree/TreeContext';
 import { useLazyTexture } from '../hooks/useLazyTexture';
 
 interface PhotoItemProps {
+    id: string;
+    /** The owner's drawer points at this photo: larger, framed in gold. */
+    highlighted?: boolean;
     /** Thumbnail hung on the tree. */
     url: string;
     /** Large image, loaded in the background while the photo is open. */
@@ -21,7 +24,10 @@ interface PhotoItemProps {
     index: number;
 }
 
-const PhotoItem: React.FC<PhotoItemProps> = ({ url, fullUrl, description, date, position, rotation, scale, index }) => {
+/** Frame colour of the photo the owner's drawer points at. */
+const HIGHLIGHT_FRAME = '#FFD700';
+
+const PhotoItem: React.FC<PhotoItemProps> = ({ id, highlighted = false, url, fullUrl, description, date, position, rotation, scale, index }) => {
     const { camera } = useThree();
     const presetStyle = usePresetStyle();
     const mode = useStore((state) => state.mode);
@@ -81,8 +87,11 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, fullUrl, description, date, 
         return new THREE.Vector3(p[0], p[1], p[2]);
     }, []);
 
-    // Target position (on tree)
+    // Target position (on tree). The group starts there and then only ever
+    // glides (see useFrame): a new spot after a reorder is reached by the lerp,
+    // not by a `position` prop that would make it jump.
     const treePos = useMemo(() => new THREE.Vector3(...position), [position]);
+    const [startPos] = useState(position);
 
     // Scratch objects for animation to avoid GC
     const scratch = useMemo(() => ({
@@ -106,7 +115,7 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, fullUrl, description, date, 
             targetPos.copy(basePos);
 
             // Scale (apply base scale prop and internal zoom)
-            const s = (hovered ? 1.4 : 0.7) * scale * internalZoom;
+            const s = (highlighted ? 1.7 : hovered ? 1.4 : 0.7) * scale * internalZoom;
             targetScale.set(s, s, s);
 
             // Rotation
@@ -277,7 +286,9 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, fullUrl, description, date, 
 
             <group
                 ref={ref}
-                position={position}
+                position={startPos}
+                // Read by SceneProbe (SceneRig.tsx): which photo, where it belongs, whether it is highlighted.
+                userData={{ photoId: id, number: index + 1, slot: treePos, highlighted, idle: status === 'IDLE' }}
                 renderOrder={10}
                 onClick={(e) => { e.stopPropagation(); handleClick(); }}
                 onPointerOver={() => setHover(true)}
@@ -288,7 +299,7 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, fullUrl, description, date, 
                 {/* Polaroid Frame */}
                 <mesh position={[0, -0.1, -0.02]}>
                     <boxGeometry args={[1.3, 2.25, 0.05]} />
-                    <meshBasicMaterial color={presetStyle.frameColor} toneMapped={false} />
+                    <meshBasicMaterial color={highlighted ? HIGHLIGHT_FRAME : presetStyle.frameColor} toneMapped={false} />
                 </mesh>
 
                 {/* Photo */}

@@ -10,6 +10,7 @@ import PhotoItem from './PhotoItem';
 import { useTree } from '../tree/TreeContext';
 import { inHangingOrder } from '../tree/order';
 import { composeBackText } from '../tree/backText';
+import { hangingAngle } from '../tree/focus';
 
 // Helper for instanced ornaments
 interface InstancedOrnamentsProps {
@@ -91,6 +92,8 @@ const Ornaments: React.FC<OrnamentsProps> = ({ isMobile = false }) => {
     const prevPhoto = useStore((state) => state.prevPhoto);
     const selectedPhotoIndex = useStore((state) => state.selectedPhotoIndex);
     const setSelectedPhotoIndex = useStore((state) => state.setSelectedPhotoIndex);
+    const highlightedPhotoId = useStore((state) => state.highlightedPhotoId);
+    const setFocus = useStore((state) => state.setFocus);
 
     // Update the store with total photos count so wrap-around works
     useEffect(() => {
@@ -119,6 +122,14 @@ const Ornaments: React.FC<OrnamentsProps> = ({ isMobile = false }) => {
         return arr;
     }, [photos.length]);
 
+    // Tell the tree where the highlighted photo hangs, so it can turn it to the camera.
+    const highlightedIndex = photos.findIndex((p) => p.id === highlightedPhotoId);
+    const focus = highlightedIndex >= 0 ? photoPositions[highlightedIndex] : null;
+    useEffect(() => {
+        setFocus(focus ? { angle: hangingAngle(focus[0], focus[2]), y: focus[1] } : null);
+    }, [focus, setFocus]);
+    useEffect(() => () => setFocus(null), [setFocus]);
+
     return (
         <group>
             {/* Primary Balls - Deeper Layer (0.5 - 0.8) */}
@@ -141,6 +152,8 @@ const Ornaments: React.FC<OrnamentsProps> = ({ isMobile = false }) => {
                 {photos.map((photo, i) => (
                     <PhotoItem
                         key={photo.id}
+                        id={photo.id}
+                        highlighted={photo.id === highlightedPhotoId}
                         url={photo.thumbUrl}
                         fullUrl={photo.fullUrl}
                         description={composeBackText(photo.message, photo.signature)}
