@@ -2,10 +2,9 @@
 // One-off import of the three trees owned by OWNER_EMAIL:
 //   minnie  family tree   master:public/assets/photos      style classic
 //   rose    Rose's tree   a41e987:public/assets/photos     style rose
-//   demo    demo tree     Kun's own Minion photos (--demo-photos), style classic
+//   demo    demo tree     scripts/demo-photos (Kun's Minion photos, as WebP), style classic
 //
-// Usage: node scripts/import-trees.mjs --work <scratch dir> [--only minnie,rose,demo]
-//          [--demo-photos <dir>] [--force]
+// Usage: node scripts/import-trees.mjs --work <scratch dir> [--only minnie,rose,demo] [--force]
 //
 // Runs only on a local machine with the secret key (SUPABASE_SECRET_KEY in
 // .env.local). No npm dependencies: images go through macOS `sips` (decode,
@@ -60,21 +59,11 @@ const OWNER_EMAIL = requireEnv('OWNER_EMAIL').toLowerCase();
 const WORK = path.resolve(args.work ?? fail('--work <dir> is required (scratch space outside the repo)'));
 const ONLY = args.only ? args.only.split(',') : ['minnie', 'rose', 'demo'];
 
-// Kun's own photos of the demo tree. The originals stay out of this public
-// repo: they are read from --demo-photos <dir> (or DEMO_PHOTOS_DIR). Position
-// 1 hangs at the top, so the Christmas ones come first. Notes follow the
-// caption rules (humanizer pass done).
-const DEMO_PHOTOS = [
-  { file: '08.jpg', caption: 'Nothing in my stocking beats you.' },
-  { file: '05.jpg', caption: 'Warmest hug of the year, saved for you.' },
-  { file: '07.jpg', caption: 'Always on the lookout for you.' },
-  { file: '04.jpg', caption: 'You always find the secret way in. I just follow.' },
-  { file: '06.jpg', caption: 'Holding on to you like he holds that banana.' },
-  { file: '03.jpg', caption: 'Every trip with us: one rows, one shouts, one enjoys the ride.' },
-  { file: '09.jpg', caption: 'Golden afternoons are better with you.' },
-  { file: '02.jpg', caption: 'Give me you, a beach chair and that one song on repeat.' },
-  { file: '01.jpg', caption: 'Pool days with you are my favorite kind of mess.' },
-];
+// The demo tree is public, so its photos are in the repo, as the very WebP
+// files visitors get (made once by encodePhoto from Kun's originals, which
+// are not committed): scripts/demo-photos/<name>-full.webp and -thumb.webp.
+// photos.json lists them top of the tree first, with their notes.
+const DEMO_DIR = path.join(ROOT, 'scripts', 'demo-photos');
 
 const TREES = {
   minnie: { name: 'Minnie', style: 'classic', load: () => loadFamilyTree() },
@@ -145,21 +134,19 @@ function loadRoseTree() {
 }
 
 function loadDemoTree() {
-  const dir = path.resolve(args['demo-photos'] ?? process.env.DEMO_PHOTOS_DIR
-    ?? fail('--demo-photos <dir> (or DEMO_PHOTOS_DIR) is required for the demo tree'));
-  return DEMO_PHOTOS.map((p, index) => {
-    const file = path.join(dir, p.file);
-    if (!fs.existsSync(file)) fail(`demo photo ${file} is missing`);
-    return {
-      id: p.file,
-      source: () => fs.readFileSync(file),
-      ext: path.extname(p.file).toLowerCase(),
-      caption: p.caption,
-      signedBy: null,
-      position: index + 1,
-      takenOn: null,
-    };
-  });
+  const list = JSON.parse(fs.readFileSync(path.join(DEMO_DIR, 'photos.json'), 'utf8'));
+  return list.map((p, index) => ({
+    id: p.name,
+    // Already encoded: uploaded byte for byte.
+    encoded: () => ({
+      full: fs.readFileSync(path.join(DEMO_DIR, `${p.name}-full.webp`)),
+      thumb: fs.readFileSync(path.join(DEMO_DIR, `${p.name}-thumb.webp`)),
+    }),
+    caption: p.caption,
+    signedBy: null,
+    position: index + 1,
+    takenOn: null,
+  }));
 }
 
 function splitSignature(description) {
@@ -180,7 +167,7 @@ async function importTree(slug, spec, ownerId) {
 
   // Encode.
   const encoded = sources.map((p) => {
-    const img = encodePhoto(p.source(), p.ext);
+    const img = p.encoded ? committedPhoto(p.encoded()) : encodePhoto(p.source(), p.ext);
     return {
       ...p,
       ...img,
@@ -352,6 +339,29 @@ function encodePhoto(buffer, ext) {
 }
 
 
+// A photo kept in the repo already encoded: the same shape as encodePhoto's result.
+function committedPhoto({ full, thumb }) {
+  for (const [kind, bytes] of [['full', full], ['thumb', thumb]]) {
+    if (bytes.length > MAX_FILE_BYTES) throw new Error(`committed ${kind} image is above 1 MB`);
+  }
+  const { width, height } = sipsInfoOf(full);
+  return {
+    width, height, sourceBytes: full.length, full, thumb,
+    fullQuality: 'committed', thumbQuality: 'committed',
+    fullHash: sha256(full).slice(0, 32), thumbHash: sha256(thumb).slice(0, 32),
+  };
+}
+
+function sipsInfoOf(bytes) {
+  const file = path.join(WORK, `probe-${process.pid}.webp`);
+  fs.writeFileSync(file, bytes);
+  try {
+    return sipsInfo(file);
+  } finally {
+    fs.rmSync(file);
+  }
+}
+
 function sipsInfo(file) {
   const out = run('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', '-g', 'orientation', file]);
   const num = (key) => Number(new RegExp(`${key}: (\\d+)`).exec(out)?.[1] ?? NaN);
@@ -439,7 +449,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--force') out.force = true;
-    else if (a === '--work' || a === '--only' || a === '--demo-photos') out[a.slice(2)] = argv[++i];
+    else if (a === '--work' || a === '--only') out[a.slice(2)] = argv[++i];
     else fail(`unknown argument ${a}`);
   }
   return out;
