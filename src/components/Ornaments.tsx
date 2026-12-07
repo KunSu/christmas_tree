@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState, Suspense } from 'react';
+import React, { useEffect, useMemo, useRef, Suspense } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../store/useStore';
@@ -7,13 +7,9 @@ import { generateOrnamentPositions, generateFibonacciSpiralPositions } from '../
 import { currentTheme } from '../config/theme';
 import InstancedGifts from './InstancedGifts';
 import PhotoItem from './PhotoItem';
-
-interface PhotoData {
-    id: string;
-    url: string;
-    description: string;
-    date: string;
-}
+import { useTree } from '../tree/TreeContext';
+import { inHangingOrder } from '../tree/order';
+import { composeBackText } from '../tree/backText';
 
 // Helper for instanced ornaments
 interface InstancedOrnamentsProps {
@@ -89,7 +85,8 @@ interface OrnamentsProps {
 }
 
 const Ornaments: React.FC<OrnamentsProps> = ({ isMobile = false }) => {
-    const [photos, setPhotos] = useState<PhotoData[]>([]);
+    const tree = useTree();
+    const photos = useMemo(() => inHangingOrder(tree.photos), [tree.photos]);
     const nextPhoto = useStore((state) => state.nextPhoto);
     const prevPhoto = useStore((state) => state.prevPhoto);
     const selectedPhotoIndex = useStore((state) => state.selectedPhotoIndex);
@@ -105,24 +102,6 @@ const Ornaments: React.FC<OrnamentsProps> = ({ isMobile = false }) => {
             }
         }
     }, [selectedPhotoIndex, photos.length, setSelectedPhotoIndex]);
-
-    useEffect(() => {
-        const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
-        fetch(`${basePath}/assets/photos/photos.json`)
-            .then(res => res.json())
-            .then((data: PhotoData[]) => {
-                // Prefix URLs with basePath for deployment flexibility
-                // And sort by ID (numeric)
-                const sortedPhotos = data
-                    .map(photo => ({
-                        ...photo,
-                        url: `${basePath}${photo.url}`
-                    }))
-                    .sort((a, b) => parseInt(a.id) - parseInt(b.id));
-                setPhotos(sortedPhotos);
-            })
-            .catch(err => console.error("Failed to load photos", err));
-    }, []);
 
     const sphereGeo = useMemo(() => new THREE.SphereGeometry(1, 16, 16), []);
 
@@ -162,9 +141,10 @@ const Ornaments: React.FC<OrnamentsProps> = ({ isMobile = false }) => {
                 {photos.map((photo, i) => (
                     <PhotoItem
                         key={photo.id}
-                        url={photo.url}
-                        description={photo.description}
-                        date={photo.date}
+                        url={photo.thumbUrl}
+                        fullUrl={photo.fullUrl}
+                        description={composeBackText(photo.message, photo.signature)}
+                        date={photo.date ?? undefined}
                         index={i}
                         position={photoPositions[i % photoPositions.length] as [number, number, number]}
                         rotation={[0, 0, 0]}

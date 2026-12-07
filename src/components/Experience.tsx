@@ -15,12 +15,32 @@ import WebGLFallback from './WebGLFallback';
 import { checkWebGLSupport, WebGLCapabilities } from '../utils/webglDetection';
 import VisionLayer from './VisionLayer';
 import GestureController from './GestureController';
+import { usePresetStyle } from '../tree/TreeContext';
+import PhotoAnnouncer from './PhotoAnnouncer';
+import GradientTitle from './GradientTitle';
+import { usePageLoad } from './landing/PageLoader';
 
-const Experience: React.FC = () => {
+/**
+ * `page`: the whole screen is the tree (heading, music, zoom).
+ * `hero`: the tree fills its parent box inside a scrolling page, so it has no
+ * heading, Memories button or music of its own and leaves the mouse wheel to
+ * the page.
+ */
+export type ExperienceLayout = 'page' | 'hero';
+
+/**
+ * `fill`: a `page` tree sized by its parent box instead of the screen (the
+ * owner's page, where the edit drawer takes part of the screen).
+ */
+const Experience: React.FC<{ layout?: ExperienceLayout; fill?: boolean }> = ({ layout = 'page', fill = false }) => {
     const toggleMode = useStore((state) => state.toggleMode);
+    const mode = useStore((state) => state.mode);
+    const presetStyle = usePresetStyle();
     const isMobile = useIsMobile();
     const { active, progress } = useProgress();
     const [started, setStarted] = useState(false);
+    // A page-wide loading screen covers this tree: it does not draw its own.
+    const pageLoad = usePageLoad();
     const [webglStatus, setWebglStatus] = useState<'checking' | 'supported' | 'unsupported'>('checking');
     const [webglCapabilities, setWebglCapabilities] = useState<WebGLCapabilities | null>(null);
 
@@ -63,20 +83,31 @@ const Experience: React.FC = () => {
         }
     }, [active, progress]);
 
+    // Tell the page's loading screen when this tree is ready, or never will be.
+    const treeReady = pageLoad?.treeReady;
+    useEffect(() => {
+        if (started || webglStatus === 'unsupported') treeReady?.();
+    }, [started, webglStatus, treeReady]);
+
     // Show fallback UI if WebGL is not supported
     if (webglStatus === 'unsupported') {
+        // In a page that has other content, just leave the tree out.
+        if (layout === 'hero') return null;
         return <WebGLFallback onRetry={handleRetry} />;
     }
 
     // Show loading while checking WebGL
     if (webglStatus === 'checking') {
-        return <LoadingScreen started={false} />;
+        return pageLoad ? null : <LoadingScreen started={false} contained={layout === 'hero'} />;
     }
 
+    // h-dvh, not h-screen: on an iPhone 100vh is the height without the browser's toolbars, so the
+    // page would be taller than the screen, start with its bottom hidden and stay scrolled once
+    // something (the PIN page's keyboard) scrolls it.
     return (
-        <div className="w-full h-screen relative">
-            <LoadingScreen started={started} />
-            
+        <div className={`w-full relative ${layout === 'hero' || fill ? 'h-full' : 'h-dvh'}`}>
+            {!pageLoad && <LoadingScreen started={started} contained={layout === 'hero'} />}
+
             {/* <VisionLayer />
             <GestureController /> */}
 
@@ -91,7 +122,7 @@ const Experience: React.FC = () => {
                 <color attach="background" args={[currentTheme.background]} />
 
                 <Suspense fallback={null}>
-                    <Environment files={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/assets/environment/st_fagans_interior_1k.hdr`} />
+                    <Environment files="/assets/environment/st_fagans_interior_1k.hdr" />
                     <ChristmasTree isMobile={isMobile} />
                 </Suspense>
 
@@ -101,7 +132,7 @@ const Experience: React.FC = () => {
 
                 <OrbitControls
                     enablePan={false}
-                    enableZoom={true}
+                    enableZoom={layout === 'page'}
                     minDistance={isMobile ? 10 : 10}
                     maxDistance={isMobile ? 30 : 30}
                 />
@@ -109,37 +140,26 @@ const Experience: React.FC = () => {
 
             {/* UI Overlay */}
             <div className={`absolute top-8 left-0 w-full flex flex-col items-center pointer-events-none gap-4 px-4 transition-opacity duration-1000 ${started ? 'opacity-100' : 'opacity-0'}`}>
-                <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold text-center pointer-events-none break-words max-w-[90vw]"
-                    style={{
-                        background: `linear-gradient(135deg, ${currentTheme.heading.gradient.join(', ')})`,
-                        WebkitBackgroundClip: 'text',
-                        WebkitTextFillColor: 'transparent',
-                        backgroundClip: 'text',
-                        textShadow: `0 0 20px ${currentTheme.heading.shadow}`,
-                        filter: `drop-shadow(0 2px 10px ${currentTheme.heading.glow})`,
-                        animation: 'glow 2s ease-in-out infinite alternate'
-                    }}>
-                    Merry Christmas
-                </h1>
-                <button
-                    onClick={toggleMode}
-                    className="pointer-events-auto px-6 py-2 bg-white/10 backdrop-blur-md border border-white/20 rounded-full text-white font-light hover:bg-white/20 transition-all text-sm sm:text-base"
-                >
-                    Memories
-                </button>
+                {layout === 'page' && (
+                    <GradientTitle className={`${presetStyle.titleSizeClassName} text-center pointer-events-none break-words max-w-[90vw]`}>
+                        Merry Christmas
+                    </GradientTitle>
+                )}
+                {/* The landing page's tree is a picture of the idea, not a tree to play with. */}
+                {layout === 'page' && (
+                    <button
+                        onClick={toggleMode}
+                        aria-pressed={mode === 'CHAOS'}
+                        className="pointer-events-auto px-6 py-2 bg-white/10 backdrop-blur-md border border-white/20 rounded-full text-white font-light hover:bg-white/20 transition-all text-sm sm:text-base"
+                    >
+                        Memories
+                    </button>
+                )}
             </div>
 
-            <style jsx>{`
-                @keyframes glow {
-                    from {
-                        filter: drop-shadow(0 2px 10px ${currentTheme.heading.glow});
-                    }
-                    to {
-                        filter: drop-shadow(0 2px 20px ${currentTheme.heading.shadow});
-                    }
-                }
-            `}</style>
-            <VideoOverlay />
+
+            {layout === 'page' && <VideoOverlay />}
+            <PhotoAnnouncer />
         </div>
     );
 };

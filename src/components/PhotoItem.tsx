@@ -5,9 +5,14 @@ import * as THREE from 'three';
 import { useStore, PhotoStatus } from '../store/useStore';
 import { currentTheme } from '../config/theme';
 import { generateChaosPositions } from '../utils/positions';
+import { usePresetStyle } from '../tree/TreeContext';
+import { useLazyTexture } from '../hooks/useLazyTexture';
 
 interface PhotoItemProps {
+    /** Thumbnail hung on the tree. */
     url: string;
+    /** Large image, loaded in the background while the photo is open. */
+    fullUrl?: string;
     description?: string;
     date?: string;
     position: [number, number, number];
@@ -16,8 +21,9 @@ interface PhotoItemProps {
     index: number;
 }
 
-const PhotoItem: React.FC<PhotoItemProps> = ({ url, description, date, position, rotation, scale, index }) => {
+const PhotoItem: React.FC<PhotoItemProps> = ({ url, fullUrl, description, date, position, rotation, scale, index }) => {
     const { camera } = useThree();
+    const presetStyle = usePresetStyle();
     const mode = useStore((state) => state.mode);
     const selectedPhotoIndex = useStore((state) => state.selectedPhotoIndex);
     const photoStatus = useStore((state) => state.photoStatus);
@@ -59,6 +65,10 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, description, date, position,
     // Sync local status with global status if this photo is selected
     const isSelected = selectedPhotoIndex === index;
     const status: PhotoStatus = isSelected ? photoStatus : 'IDLE';
+
+    // Open photo: swap the thumbnail for the large image once it has loaded.
+    // Outside Suspense, so the tree never blinks while it loads.
+    const fullTexture = useLazyTexture(isSelected && fullUrl && fullUrl !== url ? fullUrl : null);
 
     // Track if click originated from this photo to prevent global listener interference
     const clickedFromPhoto = useRef(false);
@@ -246,8 +256,7 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, description, date, position,
         };
     }, [status, setSelectedPhotoIndex]);
 
-    const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
-    const fontPath = `${basePath}/assets/fonts/LXGWWenKaiTC-Regular.ttf`;
+    const fontPath = presetStyle.backFontUrl;
 
     return (
         <>
@@ -279,12 +288,12 @@ const PhotoItem: React.FC<PhotoItemProps> = ({ url, description, date, position,
                 {/* Polaroid Frame */}
                 <mesh position={[0, -0.1, -0.02]}>
                     <boxGeometry args={[1.3, 2.25, 0.05]} />
-                    <meshBasicMaterial color={currentTheme.photo.frame} toneMapped={false} />
+                    <meshBasicMaterial color={presetStyle.frameColor} toneMapped={false} />
                 </mesh>
 
                 {/* Photo */}
                 <Image
-                    url={url}
+                    texture={fullTexture ?? texture}
                     position={[0, -0.05, 0.01]}
                     scale={imageScale}
                     transparent

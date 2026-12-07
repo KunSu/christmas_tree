@@ -1,0 +1,6 @@
+-- Prints one TAP-style line per assertion, then rolls the file back.
+reset role;
+select case when passed then 'ok ' else 'not ok ' end || n || ' - ' || label
+       || coalesce(' # ' || detail, '')
+  from tests.results order by n;
+rollback;

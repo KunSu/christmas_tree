@@ -1,0 +1,16 @@
+# Glossary
+
+- **Tree**: one 3D Christmas tree page with up to 20 photos hanging on it. An Owner can have up to 3, counting the Deleted ones still in their 30 days (a Tree past its 30 days, or deleted permanently, takes no place).
+- **Demo tree**: the public sample Tree at `/t/demo`, of the owner's own photos. It is the only Tree with a "Make your own tree" link (bottom-left); someone's own Tree never shows one.
+- **Owner**: the signed-in person who made a Tree. Only the Owner can add, edit, reorder, remove photos or delete the Tree.
+- **Visitor**: anyone who opens a Tree through its Share link. Visitors need no account and can only look.
+- **Share link**: the unguessable address of a Tree. Whoever has it can see the Tree; whoever does not cannot find it.
+- **PIN**: an optional 4-digit number an Owner can set on a Tree. Visitors must type it before the Tree, its photos or its 3D scene load; the Owner never has to. The browser keeps a right PIN for 30 days. Five wrong tries lock the Tree for 1 minute, doubling with every five more (at most a day); a right PIN does not start the count over, only the Owner setting, changing or removing the PIN does. Only a hash is stored. It does not protect a photo's direct image link.
+- **Note** (also **caption**): the short message on the back of a photo. Optional.
+- **Signature**: an optional name shown at the end of a Note as `-- name`.
+- **Dedicated domain**: an address of its own for one Tree, whose root shows that Tree (no landing page, no sign-in; those stay on the main domain). The domains and the Trees they show are not in the repo: the server reads them from the `TREE_HOSTS` environment variable. The old domain, and `/legacy` (where the GitHub Pages redirect page points), lead to `LEGACY_REDIRECT_TARGET`.
+- **Style preset**: the fixed look of a Tree (frame colour, heading size, font). There are two: `classic` (the family tree) and `rose`.
+- **Deleted**: a Tree its Owner has deleted. It is kept for 30 days: Visitors see "This tree is no longer here", it still takes one of the Owner's 3 places, and the Owner can restore it from Your trees (a restore adds no Tree, so it needs no room). After 30 days the daily cron deletes it for good, files, Notes and all, and the place is free again. Replaces "Collapsed" (the database still says `collapsed` / `tree_collapsed` on the wire).
+- **Delete permanently**: the Owner's way to remove a Tree at once instead of waiting 30 days, from the delete box or from a Deleted Tree in Your trees (one confirmation). The Tree, its files, Notes and photos go right away, cannot be restored, and the place is free at once. Done on the server with the secret key, only after the database has confirmed with the Owner's own session that the Tree is theirs (`claim_own_tree`).
+- **Name** ("For xxx"): who the Tree is a gift for. Shown only to the Owner, to tell their Trees apart.
+- **Wish list**: the list of first name, last name, email and country that anyone can join from the landing page, because the site is open in the US only for now. It is write-only for visitors (`join_wishlist`); the data is used once, to email people when the site opens where they live, and removed on request. Everyone sees the sentence and the "Join the wish list" button, which opens the form in a dialog, in every region.
