@@ -518,6 +518,8 @@ test.describe('the tree follows the drawer', () => {
   const scene = (page: Page) => page.locator('canvas');
   const rowIds = (page: Page) => rows(page).evaluateAll((els) => els.map((el) => el.getAttribute('data-row')!));
   const cameraDistance = async (page: Page) => Number(await scene(page).getAttribute('data-camera-distance'));
+  /** The heading and the Memories button step aside as one inert block (no Tab, no tap), not just hidden from view. */
+  const headingInert = (page: Page) => page.getByText('Merry Christmas').evaluate((el) => !!el.closest('[inert]'));
 
   test('opening a photo in the drawer turns it to the camera, larger and framed in gold', async ({ page }) => {
     const { slug } = await ownerTree(page, { rows: 6 });
@@ -570,7 +572,7 @@ test.describe('the tree follows the drawer', () => {
     await editButton(page).click();
     // The whole tree fills what the drawer leaves of the screen, and the heading steps aside for it.
     await expect.poll(() => cameraDistance(page)).toBeLessThan(17);
-    await expect(page.getByRole('heading', { name: 'Merry Christmas' })).toBeHidden();
+    await expect.poll(() => headingInert(page)).toBe(true);
     // A photo open in the drawer: closer still, at its height, turned to the camera.
     await drawer(page).getByRole('button', { name: 'Edit photo 2' }).click();
     await expect.poll(() => cameraDistance(page)).toBe(10);
@@ -579,6 +581,49 @@ test.describe('the tree follows the drawer', () => {
     await hideButton(page).click();
     await expect.poll(() => cameraDistance(page)).toBe(30);
     await expect(scene(page)).toHaveAttribute('data-focused-photo', '');
-    await expect(page.getByRole('heading', { name: 'Merry Christmas' })).toBeVisible();
+    await expect.poll(() => headingInert(page)).toBe(false);
+  });
+
+  test('on a phone the owner\'s own zoom stops the camera moving, and closing the drawer still goes back to where it was', { tag: '@iphone' }, async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'a phone only: on a computer the camera stays where it was');
+    const { slug } = await ownerTree(page, { rows: 3 });
+    await page.goto(`/t/${slug}`);
+    await expect.poll(() => cameraDistance(page)).toBe(30);
+    await editButton(page).click();
+    // The heading and its Memories button are out of reach (not just out of sight) while the drawer is open.
+    expect(await headingInert(page)).toBe(true);
+    await drawer(page).getByRole('button', { name: 'Edit photo 2' }).click();
+
+    // The owner zooms out by hand while the camera is still on its way to the photo (a wheel turn on the
+    // scene, which OrbitControls takes as the start of a zoom).
+    await scene(page).evaluate((canvas) => {
+      for (let i = 0; i < 5; i++) canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+    });
+    let previous = -1;
+    await expect.poll(async () => {
+      const now = await cameraDistance(page);
+      const settled = now === previous;
+      previous = now;
+      return settled;
+    }, { intervals: [250] }).toBe(true);
+    // Not pulled back to 10 by the close-up.
+    expect(previous).toBeGreaterThan(12);
+
+    await hideButton(page).click();
+    await expect.poll(() => cameraDistance(page)).toBe(30);
+    expect(await headingInert(page)).toBe(false);
+  });
+
+  test('a photo opened in the drawer is found on the tree even after Memories scattered the photos', async ({ page }) => {
+    const { slug } = await ownerTree(page, { rows: 6 });
+    await openOwnTree(page, slug);
+    const memories = page.getByRole('button', { name: 'Memories' });
+    await memories.click();
+    await expect(memories).toHaveAttribute('aria-pressed', 'true');
+
+    await drawer(page).getByRole('button', { name: 'Edit photo 3' }).click();
+    await expect(memories).toHaveAttribute('aria-pressed', 'false');
+    await expect(scene(page)).toHaveAttribute('data-focused-photo', '3');
+    await expect(scene(page)).toHaveAttribute('data-photos-moving', '0');
   });
 });

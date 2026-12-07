@@ -146,7 +146,7 @@ const Experience: React.FC<{ layout?: ExperienceLayout; fill?: boolean }> = ({ l
             </Canvas>
 
             {/* UI Overlay */}
-            <div aria-hidden={closeUp || undefined} className={`absolute top-8 left-0 w-full flex flex-col items-center pointer-events-none gap-4 px-4 transition-opacity ${closeUp ? 'duration-300 opacity-0 [&_*]:!pointer-events-none' : `duration-1000 ${started ? 'opacity-100' : 'opacity-0'}`}`}>
+            <div inert={closeUp} className={`absolute top-8 left-0 w-full flex flex-col items-center pointer-events-none gap-4 px-4 transition-opacity ${closeUp ? 'duration-300 opacity-0 [&_*]:!pointer-events-none' : `duration-1000 ${started ? 'opacity-100' : 'opacity-0'}`}`}>
                 {layout === 'page' && (
                     <GradientTitle className={`${presetStyle.titleSizeClassName} text-center pointer-events-none break-words max-w-[90vw]`}>
                         Merry Christmas

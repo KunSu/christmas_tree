@@ -94,6 +94,12 @@ const Ornaments: React.FC<OrnamentsProps> = ({ isMobile = false }) => {
     const setSelectedPhotoIndex = useStore((state) => state.setSelectedPhotoIndex);
     const highlightedPhotoId = useStore((state) => state.highlightedPhotoId);
     const setFocus = useStore((state) => state.setFocus);
+    const setMode = useStore((state) => state.setMode);
+
+    // A photo opened in the drawer is looked for on the tree, so scattered photos gather first.
+    useEffect(() => {
+        if (highlightedPhotoId !== null && useStore.getState().mode === 'CHAOS') setMode('AGGREGATED');
+    }, [highlightedPhotoId, setMode]);
 
     // Update the store with total photos count so wrap-around works
     useEffect(() => {

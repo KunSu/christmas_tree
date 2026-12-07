@@ -13,6 +13,8 @@ const PHOTO_DISTANCE = 10;
 
 interface OrbitLike {
   target: THREE.Vector3;
+  addEventListener: (type: 'start', listener: () => void) => void;
+  removeEventListener: (type: 'start', listener: () => void) => void;
 }
 
 /**
@@ -20,7 +22,9 @@ interface OrbitLike {
  * While the owner edits (`closeUp`), the camera comes closer: the whole tree
  * fills the strip, or, with a photo highlighted, that photo's height of the
  * tree does. It glides back to where it was when the drawer closes. It
- * moves only while it travels, so the owner can still turn and zoom.
+ * moves only while it travels, and stops the moment the owner turns or zooms
+ * (it still remembers where to glide back to); a different photo brings it
+ * close again.
  */
 export function CloseUpCamera({ enabled }: { enabled: boolean }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
@@ -45,6 +49,16 @@ export function CloseUpCamera({ enabled }: { enabled: boolean }) {
       before.current = null;
     }
   }, [closeUp, focusY, camera, controls]);
+
+  // The owner takes hold of the camera: it stops travelling, but still remembers where it was.
+  useEffect(() => {
+    if (!controls) return;
+    const stop = () => {
+      goal.current = null;
+    };
+    controls.addEventListener('start', stop);
+    return () => controls.removeEventListener('start', stop);
+  }, [controls]);
 
   useFrame((_, delta) => {
     const g = goal.current;

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { useFrame, ThreeEvent } from '@react-three/fiber';
+import { useFrame, useThree, ThreeEvent } from '@react-three/fiber';
 import { useStore } from '../store/useStore';
 import ParticleTree from './ParticleTree';
 import Snowfall from './Snowfall';
@@ -19,6 +19,19 @@ const ChristmasTree: React.FC<ChristmasTreeProps> = ({ isMobile = false }) => {
     useEffect(() => {
         aiming.current = focusAngle !== null;
     }, [focusAngle]);
+    // Turning or zooming the camera (OrbitControls) takes over too: stop aiming.
+    const controls = useThree((s) => s.controls) as unknown as {
+        addEventListener: (type: 'start', listener: () => void) => void;
+        removeEventListener: (type: 'start', listener: () => void) => void;
+    } | null;
+    useEffect(() => {
+        if (!controls) return;
+        const stop = () => {
+            aiming.current = false;
+        };
+        controls.addEventListener('start', stop);
+        return () => controls.removeEventListener('start', stop);
+    }, [controls]);
 
     // Swipe to Spin Logic
     const isDragging = useRef(false);
