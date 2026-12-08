@@ -1,6 +1,6 @@
 # Spec: Dashboard shell and the numbers the tables already give (PR 1 of 4)
 
-Status: ready for implementation (2026-12-08). Decisions behind it: `docs/decision.md`. Terms: `GLOSSARY.md` (Dashboard, Delivered tree, Internal account, Owner, Visitor, Wish list, Dedicated domain).
+Status: ready for implementation (2026-12-08). Decisions behind it: [`docs/decision.md`](../decision.md). Terms: `GLOSSARY.md` (Dashboard, Delivered tree, Internal account, Owner, Visitor, Wish list, Dedicated domain).
 
 ## Problem Statement
 

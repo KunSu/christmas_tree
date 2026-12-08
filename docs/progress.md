@@ -1,7 +1,7 @@
 # Progress
 
 ## Status
-PR #1 (`feat/0002-public`) is merged and live at https://minionai-christmas-tree.vercel.app. Work now is PR #2 (`feat/0003-demo-edit`): the Demo tree's photos from Kun, and a tree that follows the owner's drawer (on a phone the camera comes closer; a user's own turn or zoom stops the camera and the tree from moving on their own).
+PR #1 (`feat/0002-public`) and PR #2 (`feat/0003-demo-edit`) are merged and live at https://minionai-christmas-tree.vercel.app. Work now is the Dashboard, PR 1 of 4 (`feat/dashboard-shell`): an owner-only `/dashboard` per [`docs/specs/dashboard-shell.md`](specs/dashboard-shell.md), decisions in [`docs/decision.md`](decision.md). PR 1 adds the access gate, the metric catalog and definitions screen, the real metrics the existing tables already support (Wish list in full, people per country, daily joins over 365 days, empty-tree rate, capacity, ceilings, and a lower-bound estimate of new-Owner funnel steps 3–5), the sidebar/⌘K/theme shell rebuilt from prototype D, the `dashboard_sizes()` migration (not yet applied live), and E2E coverage against fixtures. Everything event-based (landing, demo, funnel steps 1/2/6, health, growth) shows "待接入" until PRs 2–4.
 
 ## Decisions
 
@@ -33,6 +33,9 @@ PR #1 (`feat/0002-public`) is merged and live at https://minionai-christmas-tree
 
 ## Next
 
+0. Dashboard: set `DASHBOARD_OWNER_IDS` (comma-separated Supabase user ids) and `SUPABASE_SECRET_KEY` in the Vercel project's server environment before the Dashboard can open for anyone; until then the gate locks everyone out and the loader reports `no-secret-key`.
+0. Dashboard: Kun's OK to apply the `dashboard_sizes` migration (`supabase/migrations/20261208000000_christmas_tree_dashboard_sizes.sql`) to the live project with `supabase db push --remote`; until then file storage and database size show "迁移未应用".
+0. Dashboard: PRs 2–4 (events table + `log_event` RPC and the privacy page update; client/server instrumentation; wiring the event-based screens) follow this PR.
 0. Set `TREE_HOSTS` (JSON, host → tree slug, e.g. `{"host-a.example":"slugA"}`), `LEGACY_HOSTS` (comma-separated old hosts) and `LEGACY_REDIRECT_TARGET` (absolute URL the old hosts and `/legacy` go to) in the Vercel project's server environment (Production; Preview only if wanted) before the next deploy. Until they are set the dedicated domains show the landing page and the old domain does not redirect. The values stay out of the repo.
 0. Apply migration `20261207040000` (3 trees in all, `claim_own_tree`) with `supabase db push --remote` before the next deploy: the new code calls `claim_own_tree`.
 0. Apply migrations `20261206220000` to `20261206240000` (wish list) with `supabase db push --remote` before the next deploy: the landing page calls `join_wishlist`.
