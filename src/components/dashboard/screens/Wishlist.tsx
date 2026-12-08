@@ -102,8 +102,9 @@ export default function Wishlist({ view, windowLabel, query }: { view: Dashboard
           <p className="rounded-lg border border-dashed border-db-line2 px-3 py-4 text-[13px] text-db-mfg">名单还是空的。</p>
         ) : (
           <div className="max-h-[560px] overflow-auto rounded-[9px] border border-db-line">
-            <table className="w-full border-collapse text-[12.5px] max-sm:block">
-              <thead className="max-sm:sr-only">
+            {/* Up to 10 000 rows: the row styles live in dashboard.css (.db-people) to keep each row small. */}
+            <table className="db-people w-full border-collapse text-[12.5px]">
+              <thead>
                 <tr>
                   <th scope="col" className={th}>名</th>
                   <th scope="col" className={th}>姓</th>
@@ -112,26 +113,17 @@ export default function Wishlist({ view, windowLabel, query }: { view: Dashboard
                   <th scope="col" className={th}>加入时间（洛杉矶）</th>
                 </tr>
               </thead>
-              <tbody className="max-sm:block">
+              <tbody>
                 {wishlist.rows.map((r, i) => (
-                  <tr
-                    key={`${r.email}-${i}`}
-                    className="hover:bg-db-hover max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-2.5 max-sm:border-b max-sm:border-db-line max-sm:px-2.5 max-sm:py-2"
-                  >
-                    <td className={`${td} max-sm:col-start-1 max-sm:row-start-1 max-sm:border-0 max-sm:p-0 max-sm:font-medium`}>
+                  <tr key={i}>
+                    <td className="n">
                       {r.firstName}
-                      <span className="sm:hidden"> {r.lastName}</span>
+                      <span className="m"> {r.lastName}</span>
                     </td>
-                    <td className={`${td} max-sm:hidden`}>{r.lastName}</td>
-                    <td className={`${td} break-all text-db-fg2 max-sm:col-start-1 max-sm:row-start-2 max-sm:border-0 max-sm:p-0 max-sm:text-[12px] max-sm:text-db-mfg`}>
-                      {r.email}
-                    </td>
-                    <td className={`${td} whitespace-nowrap max-sm:col-start-2 max-sm:row-start-2 max-sm:border-0 max-sm:p-0 max-sm:text-right`}>
-                      {r.countryName}
-                    </td>
-                    <td className={`${td} whitespace-nowrap tabular-nums text-db-mfg max-sm:col-start-2 max-sm:row-start-1 max-sm:border-0 max-sm:p-0 max-sm:text-right max-sm:text-[11.5px]`}>
-                      {fmtLaDateTime(r.joinedAt)}
-                    </td>
+                    <td className="l">{r.lastName}</td>
+                    <td className="e">{r.email}</td>
+                    <td className="c">{r.countryName}</td>
+                    <td className="t">{fmtLaDateTime(r.joinedAt)}</td>
                   </tr>
                 ))}
               </tbody>
