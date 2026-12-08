@@ -75,11 +75,14 @@ export default function Funnel({ view, windowLabel, query }: { view: DashboardVi
                   </>
                 ) : (
                   <>
-                    <span className="relative h-3.5 overflow-hidden rounded bg-db-muted max-md:col-span-full max-md:row-start-2">
-                      <span
-                        className="absolute inset-y-0 left-0 rounded bg-db-accent"
-                        style={{ width: `${(share ?? 0) * 100}%` }}
-                      />
+                    <span className="flex min-w-0 items-center gap-2 max-md:col-span-full max-md:row-start-2">
+                      <DataStateBadge state="ready" />
+                      <span className="relative h-3.5 min-w-0 flex-1 overflow-hidden rounded bg-db-muted">
+                        <span
+                          className="absolute inset-y-0 left-0 rounded bg-db-accent"
+                          style={{ width: `${(share ?? 0) * 100}%` }}
+                        />
+                      </span>
                     </span>
                     <span className="text-right text-base font-semibold tabular-nums">{fmtInt(count)}</span>
                     <span className="text-right text-[12.5px] tabular-nums text-db-fg2">{fmtPct(share)}</span>

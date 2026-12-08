@@ -9,6 +9,9 @@ const withFixtures = process.env.E2E_FIXTURES === '1';
 
 /** Only requests the proxy let in carry this; everyone else's /dashboard stays an unknown address. */
 const opened = [{ type: 'header' as const, key: DASHBOARD_OPEN_HEADER, value: '1' }];
+const notOpened = [{ type: 'header' as const, key: DASHBOARD_OPEN_HEADER }];
+/** An address no page, file or route answers. */
+const NOWHERE = '/_not-found-dashboard';
 
 const nextConfig: NextConfig = {
   pageExtensions: withFixtures ? ['e2e.ts', 'tsx', 'ts'] : ['tsx', 'ts'],
@@ -21,6 +24,11 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
+        // The pages' own address, asked for directly (any case, anyone, the
+        // allowed owner too): sent where nothing answers, so the answer is
+        // the ordinary 404 of an unknown address, not the gate's refusal.
+        { source: DASHBOARD_ROUTE, missing: notOpened, destination: NOWHERE },
+        { source: `${DASHBOARD_ROUTE}/:path*`, missing: notOpened, destination: NOWHERE },
         { source: '/dashboard', has: opened, destination: DASHBOARD_ROUTE },
         { source: '/dashboard/:path*', has: opened, destination: `${DASHBOARD_ROUTE}/:path*` },
       ],

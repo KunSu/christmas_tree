@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 /**
- * A metric's name that shows its one-line definition on hover, focus or tap,
- * with a link to the full definition on the 指标定义 screen.
+ * A metric's name that shows its one-line definition on hover, focus, click
+ * or tap, with a link to the full definition on the 指标定义 screen.
  */
 export default function MetricHelp({
   name,
@@ -71,7 +71,10 @@ export default function MetricHelp({
         type="button"
         aria-expanded={open}
         aria-controls={cardId}
-        onClick={() => setOpen((o) => !o)}
+        // A click only opens: hover and focus have already opened it by the
+        // time the click lands, so toggling would close it on the first one.
+        // Escape, a press elsewhere or leaving the name closes it.
+        onClick={show}
         onFocus={show}
         className="inline-flex min-w-0 cursor-help items-center gap-1.5 rounded text-left decoration-db-line2 decoration-dotted underline-offset-4 hover:underline"
       >

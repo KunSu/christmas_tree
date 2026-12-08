@@ -4,6 +4,7 @@ import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
 import { WISHLIST_NEWEST, WISHLIST_OLDEST, WISHLIST_COUNT } from './fixtures/dashboard';
 import { createTestOwner, deleteTestOwner } from './support/auth';
 import {
+  assertFixtureServer,
   cookieHeader,
   DASHBOARD_WORDS,
   dashboardOwnerSession,
@@ -67,6 +68,8 @@ async function expectRefusedLikeUnknown(
 
 let owner: SessionCookies;
 test.beforeAll(async () => {
+  // Before any Dashboard request: an ordinary server would show the real Wish list.
+  await assertFixtureServer();
   owner = await dashboardOwnerSession();
 });
 
@@ -90,16 +93,26 @@ test.describe('who gets a 404', () => {
     });
   }
 
-  test('a browser cannot open the Dashboard by sending the proxy’s switch itself', async ({ request }) => {
-    await expectRefusedLikeUnknown(request, '/dashboard', { 'x-dashboard-open': '1' });
+  test('a browser cannot open the Dashboard by sending the proxy’s switch itself, in any case of the address', async ({ request }) => {
+    for (const path of ['/dashboard', '/Dashboard', '/DASHBOARD/wishlist']) {
+      await expectRefusedLikeUnknown(request, path, { 'x-dashboard-open': '1' });
+    }
   });
 
-  test('the pages’ own address is a 404, even for the allowlisted account', async ({ request }) => {
-    for (const path of ['/site-dashboard', '/site-dashboard/wishlist']) {
-      const res = await request.get(path, { headers: { cookie: cookieHeader(owner), 'x-dashboard-open': '1' } });
-      expect(res.status(), path).toBe(404);
-      const body = await res.text();
-      for (const word of DASHBOARD_WORDS) expect(body, `${path} mentions ${word}`).not.toContain(word);
+  test('the address in another case is the same 404 for a caller not allowed', async ({ request }) => {
+    for (const path of ['/Dashboard', '/DASHBOARD/wishlist']) await expectRefusedLikeUnknown(request, path);
+  });
+
+  test('the pages’ own address is the same 404 as an unknown one, even for the allowlisted account', async ({ request }) => {
+    const callers: Record<string, string>[] = [
+      {},
+      { 'x-dashboard-open': '1' },
+      { cookie: cookieHeader(owner) },
+      { cookie: cookieHeader(owner), 'x-dashboard-open': '1' },
+      { host: TREE_A_HOST, cookie: cookieHeader(owner), 'x-dashboard-open': '1' },
+    ];
+    for (const path of ['/site-dashboard', '/site-dashboard/wishlist', '/Site-Dashboard/wishlist']) {
+      for (const headers of callers) await expectRefusedLikeUnknown(request, path, headers);
     }
   });
 
@@ -110,7 +123,7 @@ test.describe('who gets a 404', () => {
 });
 
 test.describe('the allowlisted account', () => {
-  for (const path of DASHBOARD_PATHS) {
+  for (const path of [...DASHBOARD_PATHS, '/Dashboard', '/DASHBOARD/wishlist']) {
     test(`${path} answers 200, never indexed and never cached`, async ({ request }) => {
       const res = await request.get(path, { headers: { cookie: cookieHeader(owner) } });
       expect(res.status()).toBe(200);
@@ -167,6 +180,23 @@ test.describe('the allowlisted account', () => {
       await expect(page.getByRole('heading', { name: group.question })).toBeVisible();
     }
     expect(problems).toEqual([]);
+  });
+
+  test('every funnel step says whether it has data', async ({ page }) => {
+    await openDashboard(page, '/dashboard/funnel');
+    const steps = page.getByRole('region', { name: '六步，从到达首页到礼物送到' }).getByRole('listitem');
+    await expect(steps).toHaveCount(6);
+    for (const [i, state] of ['待接入', '待接入', '已有数据', '已有数据', '已有数据', '待接入'].entries()) {
+      await expect(steps.nth(i).getByText(state, { exact: true })).toBeVisible();
+    }
+  });
+
+  test('one click on a metric’s name opens its definition', async ({ page }) => {
+    await openDashboard(page, '/dashboard/funnel');
+    const name = page.getByRole('button', { name: '注册成功' });
+    await name.click();
+    await expect(name).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator(`#${await name.getAttribute('aria-controls')}`)).toBeVisible();
   });
 
   test('the Wish list screen shows every fixture row, renders cleanly and offers no export', async ({ page }) => {

@@ -68,6 +68,21 @@ export function dashboardOwnerSession(): Promise<SessionCookies> {
   return session;
 }
 
+/**
+ * Throws unless the server under test is a fixture build (E2E_FIXTURES=1).
+ * Playwright may reuse a server it finds on the port, and an ordinary build's
+ * Dashboard reads the real Wish list: no Dashboard request may go out before
+ * this passes. Only the fixture hook answers this slug, with the deleted
+ * state; any other build has no such tree.
+ */
+export async function assertFixtureServer() {
+  const res = await fetch(`${NEW_BASE_URL}/t/e2edeleted`, { redirect: 'manual' });
+  const html = await res.text();
+  if (res.status !== 200 || !html.includes('<title>No longer here')) {
+    throw new Error(`${NEW_BASE_URL} is not a fixture build (E2E_FIXTURES=1); refusing to open the Dashboard on it`);
+  }
+}
+
 /** Puts a session into the browser, as if its owner had just signed in. */
 export async function signInAs(context: BrowserContext, cookies: SessionCookies) {
   await context.addCookies(cookies.map((c) => ({ ...c, url: NEW_BASE_URL, sameSite: 'Lax' as const })));

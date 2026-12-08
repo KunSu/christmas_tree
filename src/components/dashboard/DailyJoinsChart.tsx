@@ -160,7 +160,7 @@ export default function DailyJoinsChart({
               }}
             >
               {preLaunch / n > 0.3 ? (
-                <span className="rounded bg-db-card px-1.5 py-0.5">上线前 · 每天 0</span>
+                <span className="rounded bg-db-card px-1.5 py-0.5">上线前</span>
               ) : null}
             </span>
           ) : null}
