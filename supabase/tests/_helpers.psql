@@ -14,9 +14,10 @@
 \set as_anon 'reset role; set local role anon; set local request.jwt.claims = ''{"role":"anon"}'';'
 \set as_a 'reset role; set local role authenticated; set local request.jwt.claims = ''{"role":"authenticated","sub":"aaaaaaaa-0000-4000-a000-00000000000a"}'';'
 \set as_b 'reset role; set local role authenticated; set local request.jwt.claims = ''{"role":"authenticated","sub":"bbbbbbbb-0000-4000-a000-00000000000b"}'';'
+\set as_service 'reset role; set local role service_role; set local request.jwt.claims = ''{"role":"service_role"}'';'
 
 create schema tests;
-grant usage on schema tests to anon, authenticated;
+grant usage on schema tests to anon, authenticated, service_role;
 
 create table tests.results (
   n      serial primary key,
@@ -24,8 +25,8 @@ create table tests.results (
   label  text not null,
   detail text
 );
-grant select, insert on tests.results to anon, authenticated;
-grant usage on sequence tests.results_n_seq to anon, authenticated;
+grant select, insert on tests.results to anon, authenticated, service_role;
+grant usage on sequence tests.results_n_seq to anon, authenticated, service_role;
 
 -- All helpers are security invoker: they run as whichever role is active.
 create function tests.ok(label text, cond boolean, detail text default null)
