@@ -15,6 +15,9 @@ const DASHBOARD_HEADERS = [
 const nextConfig: NextConfig = {
   pageExtensions: withFixtures ? ['e2e.ts', 'tsx', 'ts'] : ['tsx', 'ts'],
   transpilePackages: ['three'],
+  // A fixture build stays one however it is started: the Dashboard's loader
+  // then reads through the fixture hook or not at all (src/dashboard/fixtureSeam.ts).
+  env: withFixtures ? { E2E_FIXTURES: '1' } : {},
   async headers() {
     return [
       { source: '/dashboard', headers: DASHBOARD_HEADERS },

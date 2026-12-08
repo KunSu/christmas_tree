@@ -1,10 +1,12 @@
 import 'server-only';
 import { createClient, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js';
+import { dashboardFetch } from './fixtureSeam';
 import type { DashboardOwner } from './gate';
 import type { DashboardSnapshot, LoadResult, PhotoRow, SizesReading, TreeRow, UserRow, WishlistRow } from './types';
 
 // The Data API returns at most this many rows per request; keep paging until
-// a page comes back short.
+// a page comes back short. Every paged read is ordered by its primary key:
+// without a stable order, pages can skip or repeat rows.
 const PAGE_SIZE = 1000;
 
 // Imported trees (not made through the product): excluded by slug, a filter
@@ -83,24 +85,42 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
   const secretKey = process.env.SUPABASE_SECRET_KEY;
   if (!url || !secretKey) return { state: 'no-secret-key' };
 
-  const admin = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  // A fixture build reads through the test-only hook's fetch, or not at all.
+  const fetchImpl = dashboardFetch();
+  if (fetchImpl === null) {
+    console.error('loadDashboard: fixture build without its fixture fetch; nothing read');
+    return { state: 'error' };
+  }
+
+  const admin = createClient(url, secretKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    ...(fetchImpl ? { global: { fetch: fetchImpl } } : {}),
+  });
   const db = () => admin.schema('christmas_tree');
   const importedList = `(${IMPORTED_SLUGS.join(',')})`;
 
   try {
     const [wishlistRaw, treesRaw, photosRaw, sitePhotoCountResult, sizes, users] = await Promise.all([
       pageAll<WishlistRaw>((from, to) =>
-        db().from('wishlist').select('first_name,last_name,email,country,created_at').range(from, to),
+        db().from('wishlist').select('first_name,last_name,email,country,created_at').order('id').range(from, to),
       ),
       pageAll<TreeRaw>((from, to) =>
-        db().from('trees').select('id,owner_id,created_at,deleted_at').not('slug', 'in', importedList).range(from, to),
+        db()
+          .from('trees')
+          .select('id,owner_id,created_at,deleted_at')
+          .not('slug', 'in', importedList)
+          .order('id')
+          .range(from, to),
       ),
-      // Inner-joins trees so an imported tree's photos never come back, without a second round trip.
+      // Inner-joins trees so an imported tree's photos never come back, without
+      // a second round trip. The embed is empty: it filters, and no tree column
+      // (the slug least of all) comes back.
       pageAll<PhotoRaw>((from, to) =>
         db()
           .from('photos')
-          .select('tree_id,created_at,trees!inner(slug)')
+          .select('tree_id,created_at,trees!inner()')
           .not('trees.slug', 'in', importedList)
+          .order('id')
           .range(from, to) as unknown as PromiseLike<{ data: PhotoRaw[] | null; error: PostgrestError | null }>,
       ),
       // Every photo row on the site, imported trees included: what the 1500 limit counts.

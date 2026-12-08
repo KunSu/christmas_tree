@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import {
   answerDashboardRequest,
+  DASHBOARD_READS,
+  dashboardFixtureFetch,
   headerFrom,
   PHOTOS,
   SITE_PHOTO_COUNT,
@@ -11,6 +13,7 @@ import {
   WISHLIST_OLDEST,
   WISHLIST_ROWS,
 } from './fixtures/dashboard';
+import { DASHBOARD_FETCH_KEY, dashboardFetch, registerDashboardFetch } from '../src/dashboard/fixtureSeam';
 
 /**
  * The E2E-only fetch hook's request matching and paging
@@ -25,6 +28,10 @@ const url = (path: string, query: Record<string, string> = {}) => {
   return u;
 };
 
+/** A table read exactly as the loader sends it (columns, order, filters), plus `extra` params. */
+const read = (table: keyof typeof DASHBOARD_READS, extra: Record<string, string> = {}) =>
+  url(`/rest/v1/${table}`, { ...DASHBOARD_READS[table], ...extra });
+
 test.describe('answerDashboardRequest: matching', () => {
   test('an unknown path is not answered (the caller passes it through)', () => {
     expect(answerDashboardRequest(url('/rest/v1/some_other_table'), { method: 'GET' })).toBeNull();
@@ -35,18 +42,18 @@ test.describe('answerDashboardRequest: matching', () => {
     expect(head).not.toBeNull();
     expect(head!.headers.get('content-range')).toBe(`*/${SITE_PHOTO_COUNT}`);
 
-    const get = answerDashboardRequest(url('/rest/v1/photos'), { method: 'GET' });
+    const get = answerDashboardRequest(read('photos'), { method: 'GET' });
     expect(get).not.toBeNull();
   });
 
   test('wishlist rows come back as JSON matching the fixture', async () => {
-    const res = answerDashboardRequest(url('/rest/v1/wishlist'), { method: 'GET' });
+    const res = answerDashboardRequest(read('wishlist'), { method: 'GET' });
     const body = await res!.json();
     expect(body).toEqual(WISHLIST_ROWS.slice(0, WISHLIST_ROWS.length));
   });
 
   test('trees come back as JSON matching the fixture', async () => {
-    const res = answerDashboardRequest(url('/rest/v1/trees'), { method: 'GET' });
+    const res = answerDashboardRequest(read('trees'), { method: 'GET' });
     const body = await res!.json();
     expect(body).toEqual(TREES);
   });
@@ -58,19 +65,51 @@ test.describe('answerDashboardRequest: matching', () => {
   });
 
   test('a request with no method defaults to GET', async () => {
-    const res = answerDashboardRequest(url('/rest/v1/trees'), undefined);
+    const res = answerDashboardRequest(read('trees'), undefined);
     expect(res).not.toBeNull();
     expect(await res!.json()).toEqual(TREES);
   });
 });
 
+test.describe('answerDashboardRequest: only the reads the loader is meant to send', () => {
+  test('a photos read that brings back the tree slug is refused', () => {
+    expect(() =>
+      answerDashboardRequest(read('photos', { select: 'tree_id,created_at,trees!inner(slug)' }), { method: 'GET' }),
+    ).toThrow(/select/);
+  });
+
+  test('a paged read without a stable order is refused', () => {
+    const unordered = read('wishlist');
+    unordered.searchParams.delete('order');
+    expect(() => answerDashboardRequest(unordered, { method: 'GET' })).toThrow(/order/);
+  });
+
+  test('a trees read that does not leave out the imported trees is refused', () => {
+    const unfiltered = read('trees');
+    unfiltered.searchParams.delete('slug');
+    expect(() => answerDashboardRequest(unfiltered, { method: 'GET' })).toThrow(/slug/);
+  });
+});
+
+test.describe('dashboardFixtureFetch: fails closed', () => {
+  test('answers a Dashboard read from the fixture', async () => {
+    const res = await dashboardFixtureFetch(read('trees').href, { method: 'GET' });
+    expect(await res.json()).toEqual(TREES);
+  });
+
+  test('throws instead of letting a request it cannot answer go out', async () => {
+    await expect(dashboardFixtureFetch(`${BASE}/rest/v1/some_other_table`, { method: 'GET' })).rejects.toThrow(/not answered/);
+    await expect(dashboardFixtureFetch(new Request(`${BASE}/rest/v1/wishlist`, { method: 'DELETE' }))).rejects.toThrow(/not answered/);
+  });
+});
+
 test.describe('answerDashboardRequest: paging', () => {
   test('wishlist pages by offset/limit (what .range() sends), and >1000 rows takes two pages to reach the end', async () => {
-    const page1 = await answerDashboardRequest(url('/rest/v1/wishlist', { offset: '0', limit: '1000' }), { method: 'GET' })!.json();
+    const page1 = await answerDashboardRequest(read('wishlist', { offset: '0', limit: '1000' }), { method: 'GET' })!.json();
     expect(page1).toHaveLength(1000);
     expect(page1[0]).toEqual(WISHLIST_OLDEST);
 
-    const page2 = await answerDashboardRequest(url('/rest/v1/wishlist', { offset: '1000', limit: '1000' }), { method: 'GET' })!.json();
+    const page2 = await answerDashboardRequest(read('wishlist', { offset: '1000', limit: '1000' }), { method: 'GET' })!.json();
     expect(page2).toHaveLength(WISHLIST_ROWS.length - 1000);
     expect(page2[page2.length - 1]).toEqual(WISHLIST_NEWEST);
 
@@ -79,12 +118,12 @@ test.describe('answerDashboardRequest: paging', () => {
   });
 
   test('an offset past the end answers an empty page (the loader\'s signal to stop)', async () => {
-    const res = answerDashboardRequest(url('/rest/v1/wishlist', { offset: String(WISHLIST_ROWS.length), limit: '1000' }), { method: 'GET' });
+    const res = answerDashboardRequest(read('wishlist', { offset: String(WISHLIST_ROWS.length), limit: '1000' }), { method: 'GET' });
     expect(await res!.json()).toEqual([]);
   });
 
   test('photos page the same way, over a small fixture', async () => {
-    const res = answerDashboardRequest(url('/rest/v1/photos', { offset: '0', limit: '1000' }), { method: 'GET' });
+    const res = answerDashboardRequest(read('photos', { offset: '0', limit: '1000' }), { method: 'GET' });
     expect(await res!.json()).toEqual(PHOTOS);
   });
 
@@ -117,5 +156,27 @@ test.describe('headerFrom', () => {
   test('reads a header from a Request object when no init is given', () => {
     const req = new Request(BASE, { headers: { apikey: 'secret-abc' } });
     expect(headerFrom(req, undefined, 'apikey')).toBe('secret-abc');
+  });
+});
+
+test.describe('dashboardFetch: what the loader reads through', () => {
+  const forget = () => delete (globalThis as Record<symbol, unknown>)[DASHBOARD_FETCH_KEY];
+
+  test('a normal build uses the normal fetch', () => {
+    expect(dashboardFetch(false)).toBeUndefined();
+  });
+
+  test('a fixture build whose hook never ran gets nothing, so it reads nothing', () => {
+    forget();
+    expect(dashboardFetch(true)).toBeNull();
+  });
+
+  test('a fixture build reads through the fetch the hook registered', () => {
+    registerDashboardFetch(dashboardFixtureFetch);
+    try {
+      expect(dashboardFetch(true)).toBe(dashboardFixtureFetch);
+    } finally {
+      forget();
+    }
   });
 });

@@ -144,18 +144,46 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 }
 
 /**
+ * The table reads the loader is meant to send, parameter for parameter: only
+ * these columns, a stable order for paging (by primary key), and the imported
+ * trees left out by a filter, never selected. A read that differs (an extra
+ * column such as a tree slug, no order) is refused, so the E2E run catches it.
+ */
+export const DASHBOARD_READS = {
+  wishlist: { select: 'first_name,last_name,email,country,created_at', order: 'id.asc' },
+  trees: { select: 'id,owner_id,created_at,deleted_at', slug: 'not.in.(demo,minnie,rose)', order: 'id.asc' },
+  photos: { select: 'tree_id,created_at,trees!inner()', 'trees.slug': 'not.in.(demo,minnie,rose)', order: 'id.asc' },
+} as const;
+
+/** Paging parameters `.range()` adds on top of a read. */
+const PAGING_PARAMS = new Set(['offset', 'limit']);
+
+function checkRead(table: keyof typeof DASHBOARD_READS, url: URL) {
+  const expected: Record<string, string> = DASHBOARD_READS[table];
+  for (const [name, value] of Object.entries(expected)) {
+    const sent = url.searchParams.get(name);
+    if (sent !== value) throw new Error(`fixture: ${table} read has ${name}=${sent ?? '(none)'}, expected ${value}`);
+  }
+  for (const name of url.searchParams.keys()) {
+    if (!(name in expected) && !PAGING_PARAMS.has(name)) throw new Error(`fixture: ${table} read has an unexpected ${name}`);
+  }
+}
+
+/**
  * Answers one of the Dashboard's secret-key requests from the fixtures above,
- * or returns null when the request is not one of them (the caller then lets
- * it pass through untouched).
+ * or returns null when the request is not one of them. A table read that
+ * strays from DASHBOARD_READS throws.
  */
 export function answerDashboardRequest(url: URL, init: { method?: string } | undefined): Response | null {
   const method = (init?.method ?? 'GET').toUpperCase();
 
   if (url.pathname === '/rest/v1/wishlist' && method === 'GET') {
+    checkRead('wishlist', url);
     return jsonResponse(pageRows(WISHLIST_ROWS, url));
   }
 
   if (url.pathname === '/rest/v1/trees' && method === 'GET') {
+    checkRead('trees', url);
     return jsonResponse(pageRows(TREES, url));
   }
 
@@ -164,6 +192,7 @@ export function answerDashboardRequest(url: URL, init: { method?: string } | und
     return new Response(null, { status: 200, headers: { 'content-range': `*/${SITE_PHOTO_COUNT}` } });
   }
   if (url.pathname === '/rest/v1/photos' && method === 'GET') {
+    checkRead('photos', url);
     return jsonResponse(pageRows(PHOTOS, url));
   }
 
@@ -179,6 +208,36 @@ export function answerDashboardRequest(url: URL, init: { method?: string } | und
   }
 
   return null;
+}
+
+/**
+ * Whether a request has the shape of a Dashboard read. In a fixture build a
+ * secret-key request of that shape never goes out. Writes to the same tables
+ * (the purge and the permanent delete use the secret key too) are not reads
+ * and pass through.
+ */
+export function isDashboardRead(url: URL, method: string | undefined): boolean {
+  const m = (method ?? 'GET').toUpperCase();
+  if (/^\/rest\/v1\/(wishlist|trees|photos)$/.test(url.pathname)) return m === 'GET' || m === 'HEAD';
+  if (url.pathname === '/rest/v1/rpc/dashboard_sizes') return true;
+  if (url.pathname === '/auth/v1/admin/users') return m === 'GET';
+  return false;
+}
+
+const requestUrl = (input: RequestInfo | URL) =>
+  new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+
+/**
+ * The fetch the Dashboard's client uses in a fixture build: every request is
+ * answered from the fixtures, and one they cannot answer throws, so nothing
+ * the loader sends ever reaches a real project.
+ */
+export async function dashboardFixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = requestUrl(input);
+  const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+  const answer = answerDashboardRequest(url, { method });
+  if (!answer) throw new Error(`fixture: Dashboard request not answered (${method} ${url.pathname}); refusing to send it`);
+  return answer;
 }
 
 /** Reads one header from either a `Request` or a plain `fetch(url, init)` call, case-insensitively. */
