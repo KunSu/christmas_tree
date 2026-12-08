@@ -15,9 +15,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * The Dashboard's frame. The gate runs first: anyone but the site owner, and
- * any Dedicated domain, gets the same 404 as an unknown address. The frame
- * fills the one-screen body and scrolls inside itself.
+ * The Dashboard's frame, served at /dashboard (src/proxy.ts lets only the site
+ * owner in; everyone else gets the same 404 as an unknown address). The gate
+ * runs again first. The frame fills the one-screen body and scrolls inside
+ * itself.
  */
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const owner = await requireDashboardOwner();

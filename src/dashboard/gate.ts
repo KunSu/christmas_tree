@@ -5,6 +5,7 @@ import { cache } from 'react';
 import { createClient } from '../lib/supabase/server';
 import { hostOf, treeHosts } from '../routing/hosts';
 import { dashboardOwnerIds, mayOpenDashboard } from './access';
+import { DASHBOARD_OPEN_HEADER } from './route';
 
 declare const verified: unique symbol;
 
@@ -17,13 +18,18 @@ export interface DashboardOwner {
 }
 
 /**
- * The dashboard's gate. Every layout and page under /dashboard calls it before
- * reading anything; the data loaders take its result as an argument, so nothing
- * can be read without it. Anyone not allowed gets `notFound()`: the same 404 as
- * an address that does not exist. Cached per request.
+ * The dashboard's second line. The proxy (src/proxy.ts) already answers
+ * anyone not allowed with the site's ordinary 404; every layout and page of
+ * the Dashboard still calls this before reading anything, and the data loaders
+ * take its result as an argument, so nothing can be read without it. A refusal
+ * here is `notFound()`. Cached per request.
  */
 export const requireDashboardOwner = cache(async (): Promise<DashboardOwner> => {
-  const host = hostOf((await headers()).get('host'));
+  const requestHeaders = await headers();
+  // Only the proxy's let-in reaches these pages (src/dashboard/route.ts);
+  // their own address is never one.
+  if (requestHeaders.get(DASHBOARD_OPEN_HEADER) !== '1') notFound();
+  const host = hostOf(requestHeaders.get('host'));
   const ownerIds = dashboardOwnerIds();
   const onTreeHost = Boolean(treeHosts()[host]);
   if (onTreeHost || ownerIds.length === 0) notFound();

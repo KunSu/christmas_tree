@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { DASHBOARD_OPEN_HEADER, DASHBOARD_ROUTE } from "./src/dashboard/route";
 
 /**
  * E2E_FIXTURES=1 also builds the test-only fixture hook
@@ -6,11 +7,8 @@ import type { NextConfig } from "next";
  */
 const withFixtures = process.env.E2E_FIXTURES === '1';
 
-/** The owner-only Dashboard: never indexed, never kept by a shared cache. */
-const DASHBOARD_HEADERS = [
-  { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
-  { key: 'Cache-Control', value: 'private, no-store' },
-];
+/** Only requests the proxy let in carry this; everyone else's /dashboard stays an unknown address. */
+const opened = [{ type: 'header' as const, key: DASHBOARD_OPEN_HEADER, value: '1' }];
 
 const nextConfig: NextConfig = {
   pageExtensions: withFixtures ? ['e2e.ts', 'tsx', 'ts'] : ['tsx', 'ts'],
@@ -18,11 +16,17 @@ const nextConfig: NextConfig = {
   // A fixture build stays one however it is started: the Dashboard's loader
   // then reads through the fixture hook or not at all (src/dashboard/fixtureSeam.ts).
   env: withFixtures ? { E2E_FIXTURES: '1' } : {},
-  async headers() {
-    return [
-      { source: '/dashboard', headers: DASHBOARD_HEADERS },
-      { source: '/dashboard/:path*', headers: DASHBOARD_HEADERS },
-    ];
+  // The owner-only Dashboard (src/proxy.ts decides who; it also sets the
+  // Dashboard's response headers, on allowed answers only).
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: '/dashboard', has: opened, destination: DASHBOARD_ROUTE },
+        { source: '/dashboard/:path*', has: opened, destination: `${DASHBOARD_ROUTE}/:path*` },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
 };
 
