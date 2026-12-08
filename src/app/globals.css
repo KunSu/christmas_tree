@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Dashboard tokens, scoped to [data-dashboard]: imported here so Tailwind maps them to db-* utilities. */
+@import "./dashboard/dashboard.css";
 
 @font-face {
   font-family: 'LXGW WenKai';

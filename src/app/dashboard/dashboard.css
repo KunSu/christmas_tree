@@ -1,0 +1,131 @@
+/*
+ * Dashboard tokens: prototype D's "Charcoal Ink" (dark, the default) and
+ * "Alabaster" (light) palettes, scoped to the Dashboard root so the rest of
+ * the site never sees them. Imported by globals.css so Tailwind can map them
+ * to `db-*` utilities (bg-db-card, text-db-muted, border-db-line, …).
+ */
+
+[data-dashboard] {
+  --db-bg: #0a0a0a;
+  --db-frame: #0e0e0e;
+  --db-card: #171717;
+  --db-muted: #262626;
+  --db-fg: #fafafa;
+  --db-fg2: #d4d4d4;
+  --db-mfg: #a1a1a1;
+  --db-mfg2: #8a8a8a;
+  --db-line: rgb(255 255 255 / 0.08);
+  --db-line2: rgb(255 255 255 / 0.15);
+  --db-hover: rgb(255 255 255 / 0.05);
+  --db-sidebar: #141414;
+  --db-pop: #1f1f1f;
+  --db-accent: #7895ff;
+  --db-accent-bg: rgb(120 149 255 / 0.13);
+  --db-red: #ff6b6e;
+  --db-red-bg: rgb(255 107 110 / 0.12);
+  --db-amber: #fbbf24;
+  --db-amber-bg: rgb(251 191 36 / 0.11);
+  --db-green: #4ade80;
+  --db-green-bg: rgb(74 222 128 / 0.1);
+  --db-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+[data-dashboard][data-theme='light'] {
+  --db-bg: #ffffff;
+  --db-frame: #f8f8f7;
+  --db-card: #ffffff;
+  --db-muted: #f2f2f1;
+  --db-fg: #0a0a0a;
+  --db-fg2: #262626;
+  --db-mfg: #6b6b6b;
+  --db-mfg2: #737373;
+  --db-line: #ebebea;
+  --db-line2: #dcdcda;
+  --db-hover: rgb(0 0 0 / 0.04);
+  --db-sidebar: #fafaf9;
+  --db-pop: #ffffff;
+  --db-accent: #1447e6;
+  --db-accent-bg: rgb(20 71 230 / 0.08);
+  --db-red: #d42020;
+  --db-red-bg: #fdf1f1;
+  --db-amber: #a35a00;
+  --db-amber-bg: #fdf6e7;
+  --db-green: #13773a;
+  --db-green-bg: #eef9f1;
+  --db-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-db-bg: var(--db-bg);
+  --color-db-frame: var(--db-frame);
+  --color-db-card: var(--db-card);
+  --color-db-muted: var(--db-muted);
+  --color-db-fg: var(--db-fg);
+  --color-db-fg2: var(--db-fg2);
+  --color-db-mfg: var(--db-mfg);
+  --color-db-mfg2: var(--db-mfg2);
+  --color-db-line: var(--db-line);
+  --color-db-line2: var(--db-line2);
+  --color-db-hover: var(--db-hover);
+  --color-db-sidebar: var(--db-sidebar);
+  --color-db-pop: var(--db-pop);
+  --color-db-accent: var(--db-accent);
+  --color-db-accent-bg: var(--db-accent-bg);
+  --color-db-red: var(--db-red);
+  --color-db-red-bg: var(--db-red-bg);
+  --color-db-amber: var(--db-amber);
+  --color-db-amber-bg: var(--db-amber-bg);
+  --color-db-green: var(--db-green);
+  --color-db-green-bg: var(--db-green-bg);
+  --shadow-db: var(--db-shadow);
+}
+
+[data-dashboard] {
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--db-bg);
+  color: var(--db-fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-dashboard] :focus-visible {
+  outline: 2px solid var(--db-accent);
+  outline-offset: 2px;
+}
+/* The ⌘K field is the whole dialog's focus; its caret is enough. */
+[data-dashboard] dialog input:focus-visible {
+  outline: none;
+}
+
+/* The theme button shows the theme you would switch to. */
+[data-dashboard] .db-when-light {
+  display: none;
+}
+[data-dashboard][data-theme='light'] .db-when-light {
+  display: inline;
+}
+[data-dashboard][data-theme='light'] .db-when-dark {
+  display: none;
+}
+
+/* Metric anchors land below the sticky top bar. */
+[data-dashboard] [id] {
+  scroll-margin-top: 16px;
+}
+
+/* Native <dialog> backdrop for the ⌘K search. */
+[data-dashboard] dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dashboard] * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

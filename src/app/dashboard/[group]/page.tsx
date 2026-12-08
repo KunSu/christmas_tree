@@ -1,0 +1,71 @@
+import { notFound } from 'next/navigation';
+import { groupBySlug, type GroupKey } from '../../../dashboard/catalog';
+import { requireDashboardOwner } from '../../../dashboard/gate';
+import { parseWindow } from '../../../dashboard/metrics';
+import { WINDOW_LABEL } from '../../../components/dashboard/format';
+import { windowQuery } from '../../../components/dashboard/href';
+import Screen, { LoadProblem } from '../../../components/dashboard/Screen';
+import { Definitions, Events } from '../../../components/dashboard/screens/Catalog';
+import Funnel from '../../../components/dashboard/screens/Funnel';
+import { Growth, Health, PendingGroup } from '../../../components/dashboard/screens/HealthGrowth';
+import Wishlist from '../../../components/dashboard/screens/Wishlist';
+import { dashboardView } from '../view';
+
+const LEADS: Partial<Record<GroupKey, string>> = {
+  wishlist: '名单只在这里看，不提供导出。',
+  landing: '首页的访客和登录点击，等页面访问记录接入后才有数。',
+  demo: '示例树有没有被看到，看完有没有人去做自己的树。',
+  funnel: '一个新访客变成送出礼物的 Owner，中间每一步还剩多少人。',
+  health: '容量和限额：在用户被悄悄拒绝之前先看到。',
+  growth: '树做出来以后，有没有真的送到人手里。',
+  events: '每个计划记录的事件：它是什么、在哪记录、接入了没有。',
+  definitions: '每个指标的定义、注意事项和数据来源，以及所有数字共用的口径。',
+};
+
+/** One group's screen. An unknown group is a 404, decided after the gate. */
+export default async function DashboardGroupPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ group: string }>;
+  searchParams: Promise<{ window?: string | string[] }>;
+}) {
+  const owner = await requireDashboardOwner();
+  const [{ group: slug }, sp] = await Promise.all([params, searchParams]);
+  const group = groupBySlug(slug);
+  if (!group || group.key === 'overview') notFound();
+
+  const window = parseWindow(sp.window);
+  const query = windowQuery(window);
+  const windowLabel = WINDOW_LABEL[window];
+  const lead = LEADS[group.key];
+
+  // These two screens come from the catalog alone.
+  if (group.key === 'events' || group.key === 'definitions') {
+    return (
+      <Screen group={group} window={window} days={null} lead={lead}>
+        {group.key === 'events' ? <Events query={query} /> : <Definitions query={query} />}
+      </Screen>
+    );
+  }
+
+  const result = await dashboardView(owner, window);
+  if (result.state !== 'ok') {
+    return (
+      <Screen group={group} window={window} days={null} lead={lead}>
+        <LoadProblem state={result.state} />
+      </Screen>
+    );
+  }
+  const { view } = result;
+  const props = { view, windowLabel, query };
+  return (
+    <Screen group={group} window={window} days={view} lead={lead}>
+      {group.key === 'wishlist' ? <Wishlist {...props} /> : null}
+      {group.key === 'funnel' ? <Funnel {...props} /> : null}
+      {group.key === 'health' ? <Health {...props} /> : null}
+      {group.key === 'growth' ? <Growth {...props} /> : null}
+      {group.key === 'landing' || group.key === 'demo' ? <PendingGroup group={group.key} {...props} /> : null}
+    </Screen>
+  );
+}
