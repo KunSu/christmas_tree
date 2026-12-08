@@ -2,7 +2,8 @@
  * Dashboard fixture data and the matching logic the E2E-only fetch hook
  * (`src/instrumentation.e2e.ts`) uses to answer the loader's reads
  * (`src/dashboard/load.ts`) under E2E_FIXTURES=1, so no real Wish list data
- * reaches a test browser and T6's assertions are exact.
+ * reaches a test browser and the Dashboard E2E tests (e2e/dashboard.spec.ts)
+ * can assert exact rows.
  *
  * Every name, email and id here is obviously fake; `dashfixture.example` (an
  * address nobody owns) marks every row as fixture data, and is also the
@@ -14,7 +15,7 @@ const DAY = 24 * HOUR;
 
 // ------------------------------------------------------------ wish list
 
-/** >1000 rows: enough to force the loader's paging (1000 rows per request) to run twice. */
+/** >1000 rows: more than one of the loader's pages, even without FIXTURE_MAX_ROWS. */
 export const WISHLIST_COUNT = 1200;
 
 const WISHLIST_START = Date.parse('2026-10-01T00:00:00.000Z');
@@ -43,7 +44,7 @@ export const WISHLIST_ROWS: readonly DashboardFixtureWishlistRow[] = Array.from(
   }),
 );
 
-/** The exact numbers T6 asserts against: the first and last of >1000 rows, to prove paging reached them both. */
+/** The first and last of >1000 rows: the Wish list E2E test finds both, proving paging reached the end. */
 export const WISHLIST_OLDEST = WISHLIST_ROWS[0];
 export const WISHLIST_NEWEST = WISHLIST_ROWS[WISHLIST_ROWS.length - 1];
 
@@ -57,12 +58,14 @@ export interface DashboardFixtureTree {
   owner_id: string;
   created_at: string;
   deleted_at: string | null;
+  purge_claimed_at: string | null;
 }
 
 export const TREE_OLD_EMPTY = 'cccccccc-0000-4000-8000-000000000001';
 export const TREE_OLD_WITH_PHOTO = 'cccccccc-0000-4000-8000-000000000002';
 export const TREE_RECENT_EMPTY = 'cccccccc-0000-4000-8000-000000000003';
 export const TREE_DELETED = 'cccccccc-0000-4000-8000-000000000004';
+export const TREE_CLAIMED = 'cccccccc-0000-4000-8000-000000000005';
 
 /**
  * Created and deleted times are relative to `Date.now()` at import time, not
@@ -70,13 +73,15 @@ export const TREE_DELETED = 'cccccccc-0000-4000-8000-000000000004';
  */
 export const TREES: readonly DashboardFixtureTree[] = [
   // Eligible for the empty-tree rate (>= 24h old, not deleted) and empty.
-  { id: TREE_OLD_EMPTY, owner_id: OWNER_A, created_at: new Date(Date.now() - 10 * DAY).toISOString(), deleted_at: null },
+  { id: TREE_OLD_EMPTY, owner_id: OWNER_A, created_at: new Date(Date.now() - 10 * DAY).toISOString(), deleted_at: null, purge_claimed_at: null },
   // Eligible, but has a photo: not empty.
-  { id: TREE_OLD_WITH_PHOTO, owner_id: OWNER_A, created_at: new Date(Date.now() - 9 * DAY).toISOString(), deleted_at: null },
+  { id: TREE_OLD_WITH_PHOTO, owner_id: OWNER_A, created_at: new Date(Date.now() - 9 * DAY).toISOString(), deleted_at: null, purge_claimed_at: null },
   // Too new (< 24h) to count toward the empty-tree rate at all.
-  { id: TREE_RECENT_EMPTY, owner_id: OWNER_B, created_at: new Date(Date.now() - 2 * HOUR).toISOString(), deleted_at: null },
+  { id: TREE_RECENT_EMPTY, owner_id: OWNER_B, created_at: new Date(Date.now() - 2 * HOUR).toISOString(), deleted_at: null, purge_claimed_at: null },
   // Deleted: excluded from every tree number regardless of age or photos.
-  { id: TREE_DELETED, owner_id: OWNER_B, created_at: new Date(Date.now() - 20 * DAY).toISOString(), deleted_at: new Date(Date.now() - 5 * DAY).toISOString() },
+  { id: TREE_DELETED, owner_id: OWNER_B, created_at: new Date(Date.now() - 20 * DAY).toISOString(), deleted_at: new Date(Date.now() - 5 * DAY).toISOString(), purge_claimed_at: null },
+  // Deleted for good on the spot ("delete now"): claimed by the purge, so it holds no place either.
+  { id: TREE_CLAIMED, owner_id: OWNER_B, created_at: new Date(Date.now() - 4 * DAY).toISOString(), deleted_at: new Date(Date.now() - HOUR).toISOString(), purge_claimed_at: new Date(Date.now() - HOUR).toISOString() },
 ];
 
 // ----------------------------------------------------------------- photos
@@ -115,7 +120,7 @@ export const USERS: readonly DashboardFixtureUser[] = [
   { id: 'dddddddd-0000-4000-8000-000000000003', email: 'owner-c@dashfixture.example', created_at: new Date(Date.now() - 3 * DAY).toISOString() },
 ];
 
-/** The exact numbers T6 asserts against. */
+/** The exact fixture numbers, for tests that assert them. */
 export const DASHBOARD_FIXTURE_EXPECTED = {
   wishlistTotal: WISHLIST_COUNT,
   wishlistOldestEmail: WISHLIST_OLDEST.email,
@@ -127,11 +132,21 @@ export const DASHBOARD_FIXTURE_EXPECTED = {
 
 // ----------------------------------------------------------- the matcher
 
-/** A page of `rows`, honouring the Data API's `offset`/`limit` search params (what `.range()` sends). */
+/**
+ * The most rows the fixture answers per request, below the loader's 1000:
+ * like a project whose Data API "max rows" is set lower, every page comes
+ * back short, and only an empty page means the end. The Wish list's 1200
+ * rows take three requests.
+ */
+export const FIXTURE_MAX_ROWS = 500;
+/** The same for the auth users list, which pages by number. */
+export const FIXTURE_MAX_USERS_PER_PAGE = 2;
+
+/** A page of `rows`, honouring the Data API's `offset`/`limit` search params (what `.range()` sends), at most FIXTURE_MAX_ROWS. */
 function pageRows<T>(rows: readonly T[], url: URL): T[] {
   const offset = Number(url.searchParams.get('offset') ?? '0');
   const limitParam = url.searchParams.get('limit');
-  const limit = limitParam === null ? rows.length : Number(limitParam);
+  const limit = Math.min(limitParam === null ? rows.length : Number(limitParam), FIXTURE_MAX_ROWS);
   return rows.slice(offset, offset + limit);
 }
 
@@ -151,7 +166,7 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
  */
 export const DASHBOARD_READS = {
   wishlist: { select: 'first_name,last_name,email,country,created_at', order: 'id.asc' },
-  trees: { select: 'id,owner_id,created_at,deleted_at', slug: 'not.in.(demo,minnie,rose)', order: 'id.asc' },
+  trees: { select: 'id,owner_id,created_at,deleted_at,purge_claimed_at', slug: 'not.in.(demo,minnie,rose)', order: 'id.asc' },
   photos: { select: 'tree_id,created_at,trees!inner()', 'trees.slug': 'not.in.(demo,minnie,rose)', order: 'id.asc' },
 } as const;
 
@@ -202,7 +217,7 @@ export function answerDashboardRequest(url: URL, init: { method?: string } | und
 
   if (url.pathname === '/auth/v1/admin/users' && method === 'GET') {
     const page = Number(url.searchParams.get('page') ?? '1');
-    const perPage = Number(url.searchParams.get('per_page') ?? String(USERS.length));
+    const perPage = Math.min(Number(url.searchParams.get('per_page') ?? String(USERS.length)), FIXTURE_MAX_USERS_PER_PAGE);
     const start = (page - 1) * perPage;
     return jsonResponse({ users: USERS.slice(start, start + perPage) });
   }

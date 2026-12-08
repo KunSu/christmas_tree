@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import {
   answerDashboardRequest,
+  FIXTURE_MAX_ROWS,
+  FIXTURE_MAX_USERS_PER_PAGE,
   DASHBOARD_READS,
   dashboardFixtureFetch,
   headerFrom,
@@ -46,10 +48,10 @@ test.describe('answerDashboardRequest: matching', () => {
     expect(get).not.toBeNull();
   });
 
-  test('wishlist rows come back as JSON matching the fixture', async () => {
+  test('wishlist rows come back as JSON matching the fixture, one capped page at a time', async () => {
     const res = answerDashboardRequest(read('wishlist'), { method: 'GET' });
     const body = await res!.json();
-    expect(body).toEqual(WISHLIST_ROWS.slice(0, WISHLIST_ROWS.length));
+    expect(body).toEqual(WISHLIST_ROWS.slice(0, FIXTURE_MAX_ROWS));
   });
 
   test('trees come back as JSON matching the fixture', async () => {
@@ -104,17 +106,17 @@ test.describe('dashboardFixtureFetch: fails closed', () => {
 });
 
 test.describe('answerDashboardRequest: paging', () => {
-  test('wishlist pages by offset/limit (what .range() sends), and >1000 rows takes two pages to reach the end', async () => {
-    const page1 = await answerDashboardRequest(read('wishlist', { offset: '0', limit: '1000' }), { method: 'GET' })!.json();
-    expect(page1).toHaveLength(1000);
-    expect(page1[0]).toEqual(WISHLIST_OLDEST);
-
-    const page2 = await answerDashboardRequest(read('wishlist', { offset: '1000', limit: '1000' }), { method: 'GET' })!.json();
-    expect(page2).toHaveLength(WISHLIST_ROWS.length - 1000);
-    expect(page2[page2.length - 1]).toEqual(WISHLIST_NEWEST);
-
-    // Together, the two pages are every row, in order, with none skipped or repeated.
-    expect([...page1, ...page2]).toEqual(WISHLIST_ROWS);
+  test('wishlist pages by offset/limit (what .range() sends), at most FIXTURE_MAX_ROWS a request', async () => {
+    const rows = [];
+    for (const offset of [0, 500, 1000]) {
+      const page = await answerDashboardRequest(read('wishlist', { offset: String(offset), limit: '1000' }), { method: 'GET' })!.json();
+      expect(page.length).toBeLessThanOrEqual(FIXTURE_MAX_ROWS);
+      rows.push(...page);
+    }
+    expect(rows[0]).toEqual(WISHLIST_OLDEST);
+    expect(rows[rows.length - 1]).toEqual(WISHLIST_NEWEST);
+    // Together, the pages are every row, in order, with none skipped or repeated.
+    expect(rows).toEqual(WISHLIST_ROWS);
   });
 
   test('an offset past the end answers an empty page (the loader\'s signal to stop)', async () => {
@@ -127,11 +129,12 @@ test.describe('answerDashboardRequest: paging', () => {
     expect(await res!.json()).toEqual(PHOTOS);
   });
 
-  test('auth admin users page by page number, not offset', async () => {
-    const page1 = answerDashboardRequest(url('/auth/v1/admin/users', { page: '1', per_page: '2' }), { method: 'GET' });
+  test('auth admin users page by page number, not offset, at most FIXTURE_MAX_USERS_PER_PAGE a page', async () => {
+    expect(FIXTURE_MAX_USERS_PER_PAGE).toBe(2);
+    const page1 = answerDashboardRequest(url('/auth/v1/admin/users', { page: '1', per_page: '1000' }), { method: 'GET' });
     expect((await page1!.json()).users).toEqual(USERS.slice(0, 2));
 
-    const page2 = answerDashboardRequest(url('/auth/v1/admin/users', { page: '2', per_page: '2' }), { method: 'GET' });
+    const page2 = answerDashboardRequest(url('/auth/v1/admin/users', { page: '2', per_page: '1000' }), { method: 'GET' });
     expect((await page2!.json()).users).toEqual(USERS.slice(2, 4));
   });
 });

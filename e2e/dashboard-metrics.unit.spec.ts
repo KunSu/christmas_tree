@@ -33,12 +33,13 @@ function wish(createdAt: string, country: string | null = 'GB', email?: string):
   return { firstName: `Fake${seq}`, lastName: 'Person', email: email ?? `fake${seq}@example.org`, country, createdAt };
 }
 const user = (id: string, createdAt: string, email: string | null = `${id}@example.org`): UserRow => ({ id, email, createdAt });
-const tree = (id: string, ownerId: string, createdAt: string, deletedAt: string | null = null): TreeRow => ({
-  id,
-  ownerId,
-  createdAt,
-  deletedAt,
-});
+const tree = (
+  id: string,
+  ownerId: string,
+  createdAt: string,
+  deletedAt: string | null = null,
+  purgeClaimedAt: string | null = null,
+): TreeRow => ({ id, ownerId, createdAt, deletedAt, purgeClaimedAt });
 const photo = (treeId: string, createdAt: string): PhotoRow => ({ treeId, createdAt });
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -390,6 +391,16 @@ test.describe('ceilings', () => {
     expect(v.health.ceilings.ownersAtTreeLimit).toBe(0);
   });
 
+  test('a deleted tree the purge has claimed no longer takes a place, as create_tree counts', () => {
+    const v = view(
+      snapshot({
+        users: people,
+        trees: [tree('a', REAL, old), tree('b', REAL, old), tree('claimed', REAL, old, iso(NOW - DAY), iso(NOW - HOUR))],
+      }),
+    );
+    expect(v.health.ceilings.ownersAtTreeLimit).toBe(0);
+  });
+
   test('median photos per tree, over trees that are not deleted, empty ones included', () => {
     const v = view(
       snapshot({
@@ -420,7 +431,8 @@ test.describe('the new-Owner funnel from the tables', () => {
   const B = '2026-12-06T20:00:00Z'; // Dec 6 12:00 LA
   const C = '2026-12-07T07:30:00Z'; // Dec 6 23:30 LA
   const D = '2026-12-07T08:00:00Z'; // Dec 7 00:00 LA
-  const H = '2026-12-13T18:00:00Z'; // Dec 13: exactly 7 days before today, final
+  const I = '2026-12-12T18:00:00Z'; // Dec 12: 8 days before today, final
+  const H = '2026-12-13T18:00:00Z'; // Dec 13: 7 days before today, still in progress (a 23:00 sign-up has until today 23:00)
   const E = '2026-12-14T18:00:00Z'; // Dec 14: in progress
   const F = '2026-12-20T17:00:00Z'; // today
   const G = '2026-12-01T18:00:00Z'; // before launch
@@ -431,6 +443,7 @@ test.describe('the new-Owner funnel from the tables', () => {
       user('b', B),
       user('c', C),
       user('d', D),
+      user('i', I),
       user('h', H),
       user('e', E),
       user('f', F),
@@ -468,11 +481,12 @@ test.describe('the new-Owner funnel from the tables', () => {
     expect(v.funnel.cohorts).toEqual([
       { day: '2026-12-06', signedUp: 3, madeFirstTree: 2, addedFirstPhoto: 2, inProgress: false },
       { day: '2026-12-07', signedUp: 1, madeFirstTree: 1, addedFirstPhoto: 0, inProgress: false },
-      { day: '2026-12-13', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: false },
+      { day: '2026-12-12', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: false },
+      { day: '2026-12-13', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: true },
       { day: '2026-12-14', signedUp: 1, madeFirstTree: 1, addedFirstPhoto: 0, inProgress: true },
       { day: '2026-12-20', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: true },
     ]);
-    expect(v.funnel.totals).toEqual({ signedUp: 7, madeFirstTree: 4, addedFirstPhoto: 2 });
+    expect(v.funnel.totals).toEqual({ signedUp: 8, madeFirstTree: 4, addedFirstPhoto: 2 });
   });
 
   test('medians in hours: sign-up to first tree, and first tree to its first photo', () => {
@@ -502,7 +516,7 @@ test.describe('the new-Owner funnel from the tables', () => {
     });
     const views = (['today', '7d', 'launch'] as const).map((w) => view(full, { window: w, now: LATER }));
     expect(views.map((v) => v.wishlist.joinsInWindow)).toEqual([1, 1, 2]);
-    expect(views.map((v) => v.funnel.totals.signedUp)).toEqual([1, 2, 7]);
+    expect(views.map((v) => v.funnel.totals.signedUp)).toEqual([1, 2, 8]);
     for (const v of views.slice(1)) {
       expect(v.health).toEqual(views[0].health);
       expect(v.wishlist.rows).toEqual(views[0].wishlist.rows);

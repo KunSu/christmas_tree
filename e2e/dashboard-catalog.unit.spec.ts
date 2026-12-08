@@ -8,10 +8,11 @@ import { EVENTS, GENERAL_RULES, GROUPS, METRICS } from '../src/dashboard/catalog
  * internal codes, which must never leak into product UI or code.
  */
 
-// A letter immediately followed by one or two digits (A1, B3, N14, P0), or a
-// letter, a middle dot, then a digit (D·3). Deliberately does not match
-// "3D", "UV", "7 天" or similar: those have no uppercase-letter-then-digit
-// (or letter-dot-digit) adjacency.
+// The shape of the metrics document's internal codes: one capital letter
+// with one or two digits right after it, standing alone as a word, or a
+// capital letter, a middle dot, then a digit. Deliberately does not match
+// "3D", "UV", "7 天" or similar: those have no capital-then-digit (or
+// capital-dot-digit) adjacency.
 const METRIC_OR_PRIORITY_CODE = /\b[A-Z]\d{1,2}\b|[A-Z]·\d/;
 
 function allText(): string[] {

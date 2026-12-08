@@ -1,46 +1,36 @@
 import 'server-only';
 import { createClient, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js';
 import { dashboardFetch } from './fixtureSeam';
+import { pageByNumber, pageByOffset } from './paging';
 import type { DashboardOwner } from './gate';
 import type { DashboardSnapshot, LoadResult, PhotoRow, SizesReading, TreeRow, UserRow, WishlistRow } from './types';
-
-// The Data API returns at most this many rows per request; keep paging until
-// a page comes back short. Every paged read is ordered by its primary key:
-// without a stable order, pages can skip or repeat rows.
-const PAGE_SIZE = 1000;
 
 // Imported trees (not made through the product): excluded by slug, a filter
 // only, never selected or sent anywhere.
 const IMPORTED_SLUGS = ['demo', 'minnie', 'rose'];
 
-/** Pages a PostgREST query (built fresh per page) until a short page ends it. */
-async function pageAll<Row>(
+/**
+ * Pages a PostgREST query (built fresh per page) until an empty page (see
+ * ./paging). Every paged read is ordered by its primary key: without a stable
+ * order, pages can skip or repeat rows.
+ */
+function pageAll<Row>(
   fetchPage: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: PostgrestError | null }>,
 ): Promise<Row[]> {
-  const rows: Row[] = [];
-  let from = 0;
-  for (;;) {
-    const { data, error } = await fetchPage(from, from + PAGE_SIZE - 1);
+  return pageByOffset(async (from, to) => {
+    const { data, error } = await fetchPage(from, to);
     if (error) throw new Error(error.message);
-    const page = data ?? [];
-    rows.push(...page);
-    if (page.length < PAGE_SIZE) return rows;
-    from += PAGE_SIZE;
-  }
+    return data ?? [];
+  });
 }
 
 /** Pages `auth.admin.listUsers`, which pages by number, not offset. */
-async function listAllUsers(admin: SupabaseClient): Promise<UserRow[]> {
-  const users: UserRow[] = [];
-  let page = 1;
-  for (;;) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: PAGE_SIZE });
+function listAllUsers(admin: SupabaseClient): Promise<UserRow[]> {
+  return pageByNumber(async (page, perPage) => {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
     if (error) throw new Error(error.message);
-    const batch = data.users ?? [];
-    for (const u of batch) users.push({ id: u.id, email: u.email ?? null, createdAt: u.created_at });
-    if (batch.length < PAGE_SIZE) return users;
-    page += 1;
-  }
+    return (data.users ?? []).map((u) => ({ id: u.id, email: u.email ?? null, createdAt: u.created_at }));
+  });
 }
 
 type DashboardDb = ReturnType<SupabaseClient['schema']>;
@@ -70,6 +60,7 @@ interface TreeRaw {
   owner_id: string;
   created_at: string;
   deleted_at: string | null;
+  purge_claimed_at: string | null;
 }
 
 interface PhotoRaw {
@@ -107,7 +98,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
       pageAll<TreeRaw>((from, to) =>
         db()
           .from('trees')
-          .select('id,owner_id,created_at,deleted_at')
+          .select('id,owner_id,created_at,deleted_at,purge_claimed_at')
           .not('slug', 'in', importedList)
           .order('id')
           .range(from, to),
@@ -143,6 +134,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
       ownerId: r.owner_id,
       createdAt: r.created_at,
       deletedAt: r.deleted_at,
+      purgeClaimedAt: r.purge_claimed_at,
     }));
     const photos: PhotoRow[] = photosRaw.map((r) => ({ treeId: r.tree_id, createdAt: r.created_at }));
 

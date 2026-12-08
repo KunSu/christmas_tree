@@ -24,6 +24,16 @@ export function fmtPct(ratio: number | null, digits = 0): string {
   return `${(ratio * 100).toFixed(digits)}%`;
 }
 
+/**
+ * A capacity reading as a whole percent, rounded down like its status: 79.7%
+ * shows 79% (not yellow yet), 99.6% shows 99% (not at the limit). From the
+ * integers, so a float ratio cannot land a hair under.
+ */
+export function fmtCapacityPct(item: Pick<CapacityItem, 'used' | 'limit'>): string {
+  if (item.used === null) return '—';
+  return `${Math.floor((item.used * 100) / item.limit)}%`;
+}
+
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
 

@@ -37,6 +37,8 @@ export interface TreeRow {
   ownerId: string;
   createdAt: string;
   deletedAt: string | null;
+  /** Set once the purge has taken the tree: it no longer holds its owner's place. */
+  purgeClaimedAt: string | null;
 }
 
 /** Photos of the trees in `trees` only. */

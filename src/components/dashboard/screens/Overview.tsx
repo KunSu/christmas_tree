@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { EVENTS, GROUPS, METRICS, METRIC_BY_KEY, type GroupKey } from '../../../dashboard/catalog';
 import type { DashboardView } from '../../../dashboard/types';
 import { DataStateBadge, StatusMark } from '../Badges';
-import { fmtInt, fmtPct } from '../format';
+import { fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import { definitionAnchor, groupHref } from '../href';
 import Icon from '../Icon';
 import { PendingBody } from '../MetricCard';
@@ -182,9 +182,9 @@ function headline(key: GroupKey, view: DashboardView, windowLabel: string): Head
       };
     case 'health': {
       const readable = view.health.capacity.filter((c) => c.ratio !== null);
-      const top = readable.reduce<number | null>((max, c) => (max === null || c.ratio! > max ? c.ratio : max), null);
+      const top = readable.reduce<(typeof readable)[number] | null>((max, c) => (max === null || c.ratio! > max.ratio! ? c : max), null);
       return {
-        value: top === null ? null : fmtPct(top),
+        value: top === null ? null : fmtCapacityPct(top),
         caption: top === null ? '容量读不到' : '容量最高的一项（当前）',
         state: 'ready',
         status: statusOf(key),

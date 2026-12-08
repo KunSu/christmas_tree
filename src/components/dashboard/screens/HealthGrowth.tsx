@@ -1,7 +1,7 @@
 import { METRIC_BY_KEY, metricsOf, type MetricKey } from '../../../dashboard/catalog';
 import type { CapacityItem, DashboardView } from '../../../dashboard/types';
 import { StatusMark } from '../Badges';
-import { fmtAmount, fmtInt, fmtPct } from '../format';
+import { fmtAmount, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import Icon from '../Icon';
 import MetricCard from '../MetricCard';
 import { Tier } from '../Screen';
@@ -88,7 +88,7 @@ function Capacity({ items, egressUrl }: { items: CapacityItem[]; egressUrl: stri
                   {fmtAmount(item.used, item.unit)} / {fmtAmount(item.limit, item.unit)}
                 </span>
               )}
-              <b className="min-w-11 text-right tabular-nums">{fmtPct(item.ratio)}</b>
+              <b className="min-w-11 text-right tabular-nums">{fmtCapacityPct(item)}</b>
               {item.status !== 'none' ? <StatusMark status={item.status} /> : null}
             </div>
             <div
@@ -97,7 +97,7 @@ function Capacity({ items, egressUrl }: { items: CapacityItem[]; egressUrl: stri
               aria-valuemin={0}
               aria-valuemax={item.limit}
               aria-valuenow={item.used ?? undefined}
-              aria-valuetext={item.used === null ? `读不到：${item.unreadableReason ?? '读取失败'}` : fmtPct(item.ratio)}
+              aria-valuetext={item.used === null ? `读不到：${item.unreadableReason ?? '读取失败'}` : fmtCapacityPct(item)}
               className={`relative h-2 rounded-full ${item.used === null ? 'border border-dashed border-db-line2' : 'bg-db-muted'}`}
             >
               {item.ratio !== null ? (

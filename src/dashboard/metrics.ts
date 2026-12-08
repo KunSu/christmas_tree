@@ -117,9 +117,11 @@ function treesHealth(trees: readonly TreeRow[], photos: readonly PhotoRow[], now
   const eligible = live.filter((t) => now - Date.parse(t.createdAt) >= DAY);
   const empty = eligible.filter((t) => !photosPerTree.has(t.id)).length;
 
-  // As create_tree counts: not deleted, or deleted in the last 30 days.
+  // As create_tree counts: not claimed by the purge, and not deleted or
+  // deleted in the last 30 days.
   const placesPerOwner = new Map<string, number>();
   for (const t of trees) {
+    if (t.purgeClaimedAt !== null) continue;
     if (t.deletedAt !== null && now - Date.parse(t.deletedAt) > DELETED_KEEPS_PLACE) continue;
     placesPerOwner.set(t.ownerId, (placesPerOwner.get(t.ownerId) ?? 0) + 1);
   }
@@ -170,7 +172,9 @@ function funnelOf(
       signedUp: 0,
       madeFirstTree: 0,
       addedFirstPhoto: 0,
-      inProgress: addDays(day, 7) > today,
+      // Final once its last sign-up's 7 days are over: one at 23:59 on day D
+      // has until D+7 23:59, so the cohort is final from D+8.
+      inProgress: addDays(day, 8) > today,
     };
     cohorts.set(day, cohort);
     cohort.signedUp += 1;

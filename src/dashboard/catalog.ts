@@ -370,7 +370,7 @@ export const METRICS: readonly MetricDef[] = [
     dataState: 'pending',
     waitsFor: ['pin_result'],
     definition: 'PIN 摩擦：以访客和树的组合为单位，看到 PIN 页面的组合中最终输对的比例，以及触发锁定的组合数；另外给出当前被锁定的树数。',
-    caveats: ['锁定的组合多，往往说明站点主人给错了 PIN，或者没有把 PIN 告诉对方；这些树永远到不了"被送达"这一步。'],
+    caveats: ['锁定的组合多，往往说明 Owner 给错了 PIN，或者没有把 PIN 告诉对方；这些树永远到不了"被送达"这一步。'],
     source: '需要新增 PIN 结果事件；当前被锁的树直接读树表。',
   }),
   metric('deletionSignals', 'growth', '删除信号', 'deletions', {
@@ -383,8 +383,8 @@ export const METRICS: readonly MetricDef[] = [
   metric('ceilings', 'growth', '触顶', 'ceilings', {
     dataState: 'ready',
     snapshot: true,
-    definition: '触顶情况：有满 20 张照片的树的数量，有满 3 棵树的站点主人的数量，以及每棵树照片数的中位数。用来判断现在的上限设得是不是太紧。',
-    caveats: [],
+    definition: '触顶情况：有满 20 张照片的树的数量，有满 3 棵树的 Owner 的数量，以及每棵树照片数的中位数。用来判断现在的上限设得是不是太紧。',
+    caveats: ['3 棵树和建树时的上限算法一样：没删的，加上 30 天内删掉、还能恢复的；已经彻底删除的不算。'],
     source: '读取树表和照片表。',
   }),
   metric('returningOwners', 'growth', '回访 Owner', 'returning-owners', {
