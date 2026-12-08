@@ -69,6 +69,10 @@ Uses real access control (one persistent test account with a fixed id, about one
 ### Spec location
 Kept locally at `docs/specs/dashboard-shell.md`, not as a GitHub issue.
 
+### Refusals and the internal address (accepted residual)
+Decision: `/dashboard` (any case, any group) answers a refused request exactly like an unknown address, plain and RSC. The pages themselves live at the internal address `/site-dashboard`, reached only through a rewrite that needs a header the proxy sets for the allowlisted owner. A direct request to the internal address is always a 404 with no data, but two probes can still tell it from an unknown address: an `RSC: 1` request gets `x-nextjs-rewritten-path`, and a percent-encoded spelling (`/site%2Ddashboard`) gets the gate's own 404 with a different `Cache-Control`.
+Why accepted: no data or secret leaks, and the repo is public, so the route's existence is already readable on GitHub. Equalising every 404 on the site would need a site-wide fallback rewrite, a larger blast radius than this leak. Revisit if the repo goes private.
+
 ## Not on the Dashboard (metrics doc §never)
 
 - Tree slugs / Share links (a slug opens the tree; tree-level detail shows only the first 8 chars of tree_id).

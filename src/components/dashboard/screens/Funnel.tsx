@@ -143,7 +143,7 @@ export default function Funnel({ view, windowLabel, query }: { view: DashboardVi
             </table>
           </div>
         )}
-        <p className="mt-2 text-[12px] text-db-mfg">进行中：注册还不满 7 天，数字还会涨，不要当成最终结果。</p>
+        <p className="mt-2 text-[12px] text-db-mfg">进行中：这一天注册的人，7 天观察期还没全部结束，数字还会涨，不要当成最终结果。</p>
       </Tier>
     </>
   );
