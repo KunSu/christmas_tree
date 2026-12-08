@@ -1,0 +1,475 @@
+/**
+ * Every Dashboard metric, group and planned event, in one place. The sidebar,
+ * ⌘K search, hover cards, "待接入" states and the 指标定义 screen all render
+ * from this file. It holds text only (no data), so client components may
+ * import it.
+ *
+ * Keys are descriptive; the metrics document's codes stay out of code.
+ */
+
+export type GroupKey =
+  | 'overview'
+  | 'wishlist'
+  | 'landing'
+  | 'demo'
+  | 'funnel'
+  | 'health'
+  | 'growth'
+  | 'events'
+  | 'definitions';
+
+export interface GroupDef {
+  key: GroupKey;
+  /** URL segment under /dashboard; '' for the overview. */
+  slug: string;
+  /** Sidebar label. */
+  label: string;
+  /** Screen title and sidebar subtitle. */
+  question: string;
+}
+
+export const GROUPS: readonly GroupDef[] = [
+  { key: 'overview', slug: '', label: '概览', question: '今天要看什么？' },
+  { key: 'wishlist', slug: 'wishlist', label: '等候名单', question: '谁在排队？在哪里？' },
+  { key: 'landing', slug: 'landing', label: '首页', question: '有人来吗？有人点登录吗？' },
+  { key: 'demo', slug: 'demo', label: '示例树', question: '示例树被看到了吗？带来 Owner 了吗？' },
+  { key: 'funnel', slug: 'funnel', label: '新树主转化', question: '新访客在哪一步掉了？' },
+  { key: 'health', slug: 'health', label: '健康', question: '有没有东西在悄悄坏掉？' },
+  { key: 'growth', slug: 'growth', label: '增长', question: '礼物送到了吗？' },
+  { key: 'events', slug: 'events', label: '记录接入', question: '数据从哪来？哪些还没接入？' },
+  { key: 'definitions', slug: 'definitions', label: '指标定义', question: '每个数字是怎么算的？' },
+];
+
+export type EventKey =
+  | 'page_view'
+  | 'tree_view'
+  | 'click_sign_in'
+  | 'click_open_demo'
+  | 'click_make_own'
+  | 'auth_result'
+  | 'wishlist_open'
+  | 'wishlist_result'
+  | 'tree_created'
+  | 'photo_added'
+  | 'tree_deleted'
+  | 'tree_restored'
+  | 'photo_upload'
+  | 'copy_link'
+  | 'pin_result'
+  | 'scene_start'
+  | 'scene_load'
+  | 'server_error'
+  | 'cron_run';
+
+export interface EventDef {
+  /** The event's code name, shown small and grey after the plain words. */
+  key: EventKey;
+  /** Plain words, e.g. "打开了一个页面". */
+  label: string;
+  /** Where it is recorded: 浏览器 / 服务端 / 数据库. */
+  side: string;
+  /** All planned events are 待接入 in this PR. */
+  status: 'pending';
+}
+
+export type MetricKey =
+  // 等候名单
+  | 'wishlistPeople'
+  | 'wishlistByCountry'
+  | 'wishlistDailyJoins'
+  // 首页
+  | 'landingVisitors'
+  | 'landingSignInClicks'
+  | 'landingSignInRate'
+  // 示例树
+  | 'demoVisitors'
+  | 'demoMakeOwnClicks'
+  | 'demoMakeOwnRate'
+  | 'landingToDemoRate'
+  // 新树主转化
+  | 'funnelArrived'
+  | 'funnelClickedSignIn'
+  | 'funnelSignedUp'
+  | 'funnelFirstTree'
+  | 'funnelFirstPhoto'
+  | 'funnelDelivered'
+  // 健康
+  | 'signInSuccessRate'
+  | 'capacity'
+  | 'cronHealth'
+  | 'wishlistRefusals'
+  | 'photoUploadFailures'
+  | 'serverErrors'
+  // 增长
+  | 'deliveredTrees'
+  | 'emptyTreeRate'
+  | 'sceneLoadFailures'
+  | 'visitorsPerDeliveredTree'
+  | 'pinFriction'
+  | 'deletionSignals'
+  | 'ceilings'
+  | 'returningOwners';
+
+export interface MetricDef {
+  key: MetricKey;
+  group: Exclude<GroupKey, 'overview' | 'events' | 'definitions'>;
+  /** Plain Chinese name. */
+  name: string;
+  /** URL anchor (descriptive slug, no codes). */
+  anchor: string;
+  /** 重点: shown more prominently. */
+  focus: boolean;
+  /** 已有数据 (ready) or 待接入 (pending). */
+  dataState: 'ready' | 'pending';
+  /** A current state, labelled "当前" and unaffected by the window. */
+  snapshot: boolean;
+  /** One line, for hover cards and search. */
+  definition: string;
+  /** For the 指标定义 screen. */
+  caveats: string[];
+  /** Plain words: which table or which events. */
+  source: string;
+  /** Events this metric waits for (empty when ready from tables). */
+  waitsFor: EventKey[];
+}
+
+const TODO = 'TODO';
+
+function metric(
+  key: MetricKey,
+  group: MetricDef['group'],
+  name: string,
+  anchor: string,
+  opts: Partial<Pick<MetricDef, 'focus' | 'snapshot' | 'waitsFor' | 'definition' | 'caveats' | 'source'>> & {
+    dataState: MetricDef['dataState'];
+  },
+): MetricDef {
+  return {
+    key,
+    group,
+    name,
+    anchor,
+    focus: opts.focus ?? false,
+    dataState: opts.dataState,
+    snapshot: opts.snapshot ?? false,
+    definition: opts.definition ?? TODO,
+    caveats: opts.caveats ?? [],
+    source: opts.source ?? TODO,
+    waitsFor: opts.waitsFor ?? [],
+  };
+}
+
+export const METRICS: readonly MetricDef[] = [
+  metric('wishlistPeople', 'wishlist', '名单明细', 'people', {
+    dataState: 'ready',
+    snapshot: true,
+    definition: '等候名单的完整明细：姓、名、邮箱、国家，以及加入时间，按加入时间从新到旧排列。',
+    caveats: ['这是个人信息，只在站点主人本人登录后才能看到，页面上没有任何导出或下载入口。'],
+    source: '读取等候名单表。',
+  }),
+  metric('wishlistByCountry', 'wishlist', '按国家人数', 'by-country', {
+    dataState: 'ready',
+    snapshot: true,
+    definition: '按国家统计等候名单的人数、占比和近 7 天新增，按人数从多到少排列，末尾是合计。',
+    caveats: [
+      '国家列是后来才加的字段，更早加入的人没有国家信息，统一算作 "Unknown"。',
+      '美国单独标注并提醒：美国已经开放，美国人还出现在等候名单里，说明他们以为自己用不了。',
+      '行数是去重后的邮箱数：重复提交同一个邮箱不会多算一行，可疑的自动提交也不会进入这张表，所以会比实际提交次数少。',
+    ],
+    source: '读取等候名单表。',
+  }),
+  metric('wishlistDailyJoins', 'wishlist', '每日新增', 'daily-joins', {
+    dataState: 'ready',
+    definition: '按加入日期统计每天有多少人加入等候名单，过去 365 天的日度趋势。',
+    caveats: ['配合"按国家人数"一起看，能帮助判断先向哪个国家开放。'],
+    source: '读取等候名单表，按加入时间分组。',
+  }),
+
+  metric('landingVisitors', 'landing', '首页访客', 'visitors', {
+    dataState: 'pending',
+    waitsFor: ['page_view'],
+    definition: '首页的访客数：未登录访客的 UV 作为主数，另外列出已登录访客的 UV 和总 PV。',
+    caveats: [
+      '已登录的人在首页看到的是去"我的树"的入口，没有登录按钮，所以不计入点击率的分母。',
+      '专属域名的首页直接显示那棵树，不算一次首页浏览。',
+      '登录失败跳回首页，不算一次新的首页浏览。',
+    ],
+    source: '需要新增浏览事件。',
+  }),
+  metric('landingSignInClicks', 'landing', '点登录', 'sign-in-clicks', {
+    dataState: 'pending',
+    waitsFor: ['click_sign_in'],
+    definition: '点击登录按钮的访客数和点击次数，按出现在首屏还是页面底部拆开统计。',
+    caveats: ['首页上有两处登录按钮，分别统计。'],
+    source: '需要新增点击事件。',
+  }),
+  metric('landingSignInRate', 'landing', '登录点击率', 'sign-in-rate', {
+    dataState: 'pending',
+    waitsFor: ['page_view', 'click_sign_in'],
+    definition: '首页登录按钮的点击率：点过登录的未登录访客数除以首页未登录访客数。',
+    caveats: ['点击不等于登录成功，要和"登录成功率"放在一起看，才能分清是按钮没人点，还是登录流程本身出了问题。'],
+    source: '由首页访客和点登录两项推算。',
+  }),
+
+  metric('demoVisitors', 'demo', '示例树访客', 'visitors', {
+    dataState: 'pending',
+    waitsFor: ['page_view'],
+    definition: '示例树页面的访客数，按是从首页点过去的还是直接打开拆开统计。',
+    caveats: [
+      '页面一挂载就计入，不等 3D 场景出图，这样 3D 加载失败的人也在分母里。',
+      '首页首屏嵌的示例树预览不算一次示例树页面浏览，只有真正打开示例树页面才算。',
+    ],
+    source: '需要新增浏览事件。',
+  }),
+  metric('demoMakeOwnClicks', 'demo', '点"做一棵自己的树"', 'make-own-clicks', {
+    dataState: 'pending',
+    waitsFor: ['click_make_own'],
+    definition: '在示例树页面点击"做一棵自己的树"的访客数和点击次数。',
+    caveats: ['同一个按钮也出现在"找不到"和"已删除"的树页面上，那两处的点击单独统计，不会混进这里。'],
+    source: '需要新增点击事件。',
+  }),
+  metric('demoMakeOwnRate', 'demo', '示例树点击率', 'make-own-rate', {
+    dataState: 'pending',
+    waitsFor: ['page_view', 'click_make_own'],
+    definition: '示例树页面的点击率：点过"做一棵自己的树"的访客数除以示例树页面的访客数，不分登录状态，因为这个按钮对所有人可见。',
+    caveats: [],
+    source: '由示例树访客和点击两项推算。',
+  }),
+  metric('landingToDemoRate', 'demo', '首页到示例树', 'from-landing', {
+    dataState: 'pending',
+    waitsFor: ['page_view', 'click_open_demo'],
+    definition: '首页到示例树的点击率：未登录访客中点了"打开示例树"的人数除以首页未登录访客数。',
+    caveats: ['用来回答示例树到底有没有被看到；示例树访客数偏低时，先看看是不是入口的问题。'],
+    source: '需要新增点击事件。',
+  }),
+
+  metric('funnelArrived', 'funnel', '到达首页', 'arrived', {
+    dataState: 'pending',
+    waitsFor: ['page_view'],
+    definition: '新树主转化漏斗第一步：到达首页的未登录访客，包括直接到首页的和经示例树点击回到首页的。',
+    caveats: [],
+    source: '需要新增浏览事件。',
+  }),
+  metric('funnelClickedSignIn', 'funnel', '点登录', 'clicked-sign-in', {
+    dataState: 'pending',
+    waitsFor: ['click_sign_in'],
+    definition: '漏斗第二步：点击了登录按钮。',
+    caveats: [],
+    source: '需要新增点击事件。',
+  }),
+  metric('funnelSignedUp', 'funnel', '注册成功', 'signed-up', {
+    dataState: 'ready',
+    definition: '漏斗第三步：注册成功，即这次登录第一次给这个人建了账号，按注册的自然日分组。',
+    caveats: ['目前只能按用户表的注册时间估算，算出来的是一个下限：埋点上线之前，这一步还不能和具体的"点击登录"关联起来，只能靠注册时间本身。'],
+    source: '读取用户表。',
+  }),
+  metric('funnelFirstTree', 'funnel', '建第一棵树', 'first-tree', {
+    dataState: 'ready',
+    definition: '漏斗第四步：注册后的用户建了自己的第一棵树，且是在注册 7 天以内建的。',
+    caveats: ['按用户名下现存最早的一棵树估算，算出来的是一个下限：树如果已经被永久删除或到期清理掉了，就看不到了。'],
+    source: '读取用户表和树表。',
+  }),
+  metric('funnelFirstPhoto', 'funnel', '加第一张照片', 'first-photo', {
+    dataState: 'ready',
+    definition: '漏斗第五步：那棵第一棵树加上了第一张照片，且是在注册 7 天以内加上的。',
+    caveats: ['按那棵树现存最早的一张照片估算，算出来的是一个下限：照片如果已经被删除了，就看不到了。'],
+    source: '读取用户表、树表和照片表。',
+  }),
+  metric('funnelDelivered', 'funnel', '被送达', 'delivered', {
+    dataState: 'pending',
+    waitsFor: ['tree_view'],
+    definition: '漏斗第六步：这棵树第一次被不是 Owner 的真人打开。',
+    caveats: [],
+    source: '需要新增浏览事件。',
+  }),
+
+  metric('signInSuccessRate', 'health', '登录成功率', 'sign-in-success', {
+    dataState: 'pending',
+    focus: true,
+    waitsFor: ['click_sign_in', 'auth_result'],
+    definition: '登录成功率：点击过登录按钮的访客中，在点击之后不久成功登录的比例。',
+    caveats: [
+      '按点击分组，同一个访客多次点击只算一次；点击后还没等到结果的算"进行中"。',
+      '另外单独列出跳回首页提示登录失败的次数。',
+    ],
+    source: '需要新增点击事件和登录结果事件。',
+  }),
+  metric('capacity', 'health', '容量水位', 'capacity', {
+    dataState: 'ready',
+    focus: true,
+    snapshot: true,
+    definition: '站点各项硬限制的用量：全站照片数（上限 1500 张）、等候名单行数（上限 10000 行）、文件存储和数据库大小（相对 Supabase 免费额度），各自相对上限的比例。',
+    caveats: [
+      '到 80% 标黄，到 100% 标红。',
+      '在读取存储和数据库大小的数据库函数上线之前，这两项会显示"迁移未应用"并标黄，不算错误。',
+      '下行流量（egress）只给一个到 Supabase 用量页面的链接，看板本身读不到这个数字。',
+    ],
+    source: '读取照片表、等候名单表，以及数据库用量函数。',
+  }),
+  metric('cronHealth', 'health', '每日定时任务', 'daily-job', {
+    dataState: 'pending',
+    waitsFor: ['cron_run'],
+    definition: '每天的唤醒和清理定时任务是否健康：唤醒太久没有成功记标红，当天清理失败次数大于零记标黄。',
+    caveats: ['"清理"指的是把删除已满 30 天的树连同它的照片永久移除；清理失败会让过期的树和照片一直占着全站的照片上限和存储空间。'],
+    source: '需要新增定时任务运行事件。',
+  }),
+  metric('wishlistRefusals', 'health', '等候名单被拒', 'wishlist-refusals', {
+    dataState: 'pending',
+    focus: true,
+    waitsFor: ['wishlist_open', 'wishlist_result'],
+    definition: '等候名单提交被拒的次数，按成功、繁忙、已满、失败分类统计。',
+    caveats: ['繁忙和已满都意味着真人被挡在门外，而等候名单表里完全看不到痕迹，必须靠这个事件才能发现。'],
+    source: '需要新增提交结果事件。',
+  }),
+  metric('photoUploadFailures', 'health', '照片上传失败率', 'upload-failures', {
+    dataState: 'pending',
+    waitsFor: ['photo_upload'],
+    definition: '照片上传失败率：按文件计算，失败次数除以全部尝试次数，并按失败原因拆分。',
+    caveats: ['压缩在浏览器里完成，压缩失败时服务端完全看不到，必须靠这个事件才能发现。'],
+    source: '需要新增上传事件。',
+  }),
+  metric('serverErrors', 'health', '服务端错误', 'server-errors', {
+    dataState: 'pending',
+    waitsFor: ['server_error'],
+    definition: '服务端在主要路由上的错误次数，按路由分类统计。',
+    caveats: ['最常见的故障是数据库本身不可用，这种情况下事件也写不进去，是这项指标的盲区。'],
+    source: '需要新增服务端错误事件。',
+  }),
+
+  metric('deliveredTrees', 'growth', '被送达的树', 'delivered-trees', {
+    dataState: 'pending',
+    focus: true,
+    waitsFor: ['tree_view', 'tree_created'],
+    definition: '北极星指标：当天和累计有多少棵树被送达，即至少被一位不是 Owner 的真人打开过；另外给出送达率，取创建已满 72 小时的树作为分母。',
+    caveats: ['示例树和导入的树永远不计入。'],
+    source: '需要新增浏览事件，并结合树表。',
+  }),
+  metric('emptyTreeRate', 'growth', '空树率', 'empty-trees', {
+    dataState: 'ready',
+    focus: true,
+    snapshot: true,
+    definition: '空树率：创建已满 24 小时、未被删除、仍然没有一张照片的树，除以创建已满 24 小时、未被删除的树。比例高，说明上传这一步卡住了人。',
+    caveats: ['按当前状态计算，不区分曾经有过照片又被删掉的情况。', '排除测试账号、站点主人自己的账号、示例树和导入的树。'],
+    source: '读取树表和照片表。',
+  }),
+  metric('sceneLoadFailures', 'growth', '3D 加载失败率', 'scene-failures', {
+    dataState: 'pending',
+    waitsFor: ['scene_start', 'scene_load'],
+    definition: '3D 场景加载失败率：按页面和设备拆分，分母是场景开始加载的次数，分子是加载失败（不支持或超时）的次数；另外给出出图耗时的中位数。',
+    caveats: [],
+    source: '需要新增场景加载事件。',
+  }),
+  metric('visitorsPerDeliveredTree', 'growth', '每棵送达树的访客', 'visitors-per-tree', {
+    dataState: 'pending',
+    waitsFor: ['tree_view', 'copy_link'],
+    definition: '每棵送达树的外部访客数中位数；另外给出"复制过链接已满 48 小时仍然 0 访客"的树数。',
+    caveats: ['只统计复制过链接的树，没有复制过链接的树看不出"发出去"的时间，不计入这一项。'],
+    source: '需要新增浏览事件和复制链接事件。',
+  }),
+  metric('pinFriction', 'growth', 'PIN 摩擦', 'pin-friction', {
+    dataState: 'pending',
+    waitsFor: ['pin_result'],
+    definition: 'PIN 摩擦：以访客和树的组合为单位，看到 PIN 页面的组合中最终输对的比例，以及触发锁定的组合数；另外给出当前被锁定的树数。',
+    caveats: ['锁定的组合多，往往说明 Owner 给错了 PIN，或者没有把 PIN 告诉对方；这些树永远到不了"被送达"这一步。'],
+    source: '需要新增 PIN 结果事件；当前被锁的树直接读树表。',
+  }),
+  metric('deletionSignals', 'growth', '删除信号', 'deletions', {
+    dataState: 'pending',
+    waitsFor: ['tree_deleted', 'tree_restored'],
+    definition: '每天删除、永久删除、恢复的次数。',
+    caveats: ['刚建完就永久删除的次数偏多，往往是体验上的问题。'],
+    source: '需要新增树的变更事件。',
+  }),
+  metric('ceilings', 'growth', '触顶', 'ceilings', {
+    dataState: 'ready',
+    snapshot: true,
+    definition: '触顶情况：有满 20 张照片的树的数量，有满 3 棵树的 Owner 的数量，以及每棵树照片数的中位数。用来判断现在的上限设得是不是太紧。',
+    caveats: ['3 棵树和建树时的上限算法一样：没删的，加上 30 天内删掉、还能恢复的；已经彻底删除的不算。'],
+    source: '读取树表和照片表。',
+  }),
+  metric('returningOwners', 'growth', '回访 Owner', 'returning-owners', {
+    dataState: 'pending',
+    waitsFor: ['photo_added', 'copy_link', 'page_view'],
+    definition: '回访 Owner：第一次建树已满 7 天的 Owner 中，在建树当天之外的另一个自然日还有过动作的比例。',
+    caveats: ['不能用最近一次登录时间：那个字段每次都会被覆盖，而登录状态会一直续期，回访的人不一定会再走一次登录流程。'],
+    source: '需要新增 Owner 侧的浏览和操作事件。',
+  }),
+];
+
+export const EVENTS: readonly EventDef[] = [
+  { key: 'page_view', label: '打开了一个页面', side: '浏览器', status: 'pending' },
+  { key: 'tree_view', label: '树的页面渲染完成（设了 PIN 的树在 PIN 通过之后）', side: '浏览器', status: 'pending' },
+  { key: 'click_sign_in', label: '点击了登录按钮', side: '浏览器', status: 'pending' },
+  { key: 'click_open_demo', label: '点击了去示例树的链接', side: '浏览器', status: 'pending' },
+  { key: 'click_make_own', label: '点击了"做一棵自己的树"', side: '浏览器', status: 'pending' },
+  { key: 'auth_result', label: '登录流程返回了结果', side: '服务端', status: 'pending' },
+  { key: 'wishlist_open', label: '打开了加入等候名单的表单', side: '浏览器', status: 'pending' },
+  { key: 'wishlist_result', label: '提交了等候名单表单并收到结果', side: '浏览器', status: 'pending' },
+  { key: 'tree_created', label: '新建了一棵树', side: '数据库', status: 'pending' },
+  { key: 'photo_added', label: '给一棵树加了一张照片', side: '数据库', status: 'pending' },
+  { key: 'tree_deleted', label: '删除了一棵树（软删除、永久删除或清理）', side: '数据库', status: 'pending' },
+  { key: 'tree_restored', label: '恢复了一棵被删除的树', side: '数据库', status: 'pending' },
+  { key: 'photo_upload', label: '尝试上传了一张照片', side: '浏览器', status: 'pending' },
+  { key: 'copy_link', label: '复制了分享链接', side: '浏览器', status: 'pending' },
+  { key: 'pin_result', label: '输入 PIN 后收到了结果', side: '浏览器', status: 'pending' },
+  { key: 'scene_start', label: '3D 场景开始加载', side: '浏览器', status: 'pending' },
+  { key: 'scene_load', label: '3D 场景的加载流程结束', side: '浏览器', status: 'pending' },
+  { key: 'server_error', label: '服务端出现了一次错误', side: '服务端', status: 'pending' },
+  { key: 'cron_run', label: '每日定时任务运行了一次', side: '服务端', status: 'pending' },
+];
+
+/** 通用口径: time zone, windows, UV, PV, CTR, environment, internal traffic, bots, host, device. */
+export const GENERAL_RULES: readonly { term: string; text: string }[] = [
+  {
+    term: '时区与窗口',
+    text: '所有指标按 America/Los_Angeles 的自然日计算。默认给三个窗口：今天、近 7 天、上线以来（2026-12-06 起）。日度趋势以今天为终点，展示过去 365 天，上线前的日子记为 0。',
+  },
+  {
+    term: 'UV',
+    text: '访客数，按访客 ID 去重计数。这个 ID 是首次访问时生成的随机值，存在第一方 cookie 里，不含任何个人信息，按站点域名隔离。',
+  },
+  {
+    term: 'PV',
+    text: '页面真正渲染的次数，仅作参考，不参与任何点击率的计算，因为刷新和 Owner 自己反复打开会把这个数字推高。',
+  },
+  {
+    term: 'CTR',
+    text: '点击率一律按 UV 计算：点过的访客数除以看到按钮的访客数，不按 PV 算。',
+  },
+  {
+    term: '环境',
+    text: '只统计生产环境、主域名或专属域名下的访问；预览环境、本地开发和自动化测试一律不计入。',
+  },
+  {
+    term: '内部流量',
+    text: '站点主人自己的账号单独打标为内部流量，看板默认过滤掉，但不删除这些数据。',
+  },
+  {
+    term: '测试账号',
+    text: '自动化测试用的账号按邮箱的形状识别，一律排除在每一个数字之外，避免测试运行污染真实数据。',
+  },
+  {
+    term: 'Bot',
+    text: '只认真正执行了网页脚本的访问；服务端记录的访问按浏览器标识打标是否疑似 Bot，并跳过预抓取和探测请求。打标而不丢弃，方便看 Bot 占比。',
+  },
+  {
+    term: 'Host',
+    text: '只区分主域名和专属域名两种，不记录具体的域名本身：专属域名本身就等于一条分享链接。',
+  },
+  {
+    term: '设备',
+    text: '浏览器端记录的访问带手机或电脑的区分；数据库触发器写入的事件没有设备信息。',
+  },
+];
+
+export const METRIC_BY_KEY: Readonly<Record<MetricKey, MetricDef>> = Object.fromEntries(
+  METRICS.map((m) => [m.key, m]),
+) as Record<MetricKey, MetricDef>;
+
+export function groupBySlug(slug: string): GroupDef | undefined {
+  return GROUPS.find((g) => g.slug === slug);
+}
+
+export function metricsOf(group: GroupKey): MetricDef[] {
+  return METRICS.filter((m) => m.group === group);
+}

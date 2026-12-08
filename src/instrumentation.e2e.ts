@@ -2,14 +2,29 @@
 // when E2E_FIXTURES=1 (see next.config.ts). /t/<slug> calls get_tree on the
 // server, out of Playwright's reach, so fixture slugs are answered here and
 // every other request goes out untouched.
+//
+// The Dashboard's reads are answered from e2e/fixtures/dashboard.ts, and fail
+// closed: they never go out. The loader reads through the fixture fetch
+// registered below (src/dashboard/fixtureSeam.ts), which answers or throws;
+// under `next dev` a recompile drops the global-fetch patch, so that patch
+// alone cannot be trusted. While the patch is in place it also answers or
+// refuses any secret-key request shaped like a Dashboard read (identified by
+// the `apikey` header, never by path alone, so an owner page's own JWT
+// requests to the same paths pass through; secret-key writes such as the
+// purge pass through too).
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
   const { getTreeFixtures } = await import('../e2e/fixtures/rpc');
+  const { dashboardFixtureFetch, headerFrom, isDashboardRead } = await import('../e2e/fixtures/dashboard');
+  const { registerDashboardFetch } = await import('./dashboard/fixtureSeam');
+  registerDashboardFetch(dashboardFixtureFetch);
   const realFetch = globalThis.fetch;
 
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (new URL(url).pathname === '/rest/v1/rpc/get_tree' && typeof init?.body === 'string') {
+    const parsed = new URL(url);
+
+    if (parsed.pathname === '/rest/v1/rpc/get_tree' && typeof init?.body === 'string') {
       const { slug } = JSON.parse(init.body) as { slug: string };
       if (Object.hasOwn(getTreeFixtures, slug)) {
         return new Response(JSON.stringify(getTreeFixtures[slug]), {
@@ -18,6 +33,13 @@ export async function register() {
         });
       }
     }
+
+    const secretKey = process.env.SUPABASE_SECRET_KEY;
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    if (secretKey && headerFrom(input, init, 'apikey') === secretKey && isDashboardRead(parsed, method)) {
+      return dashboardFixtureFetch(input, init);
+    }
+
     return realFetch(input, init);
   };
 }

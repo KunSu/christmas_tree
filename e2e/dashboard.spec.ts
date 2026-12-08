@@ -1,0 +1,244 @@
+import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
+import { GROUPS } from '../src/dashboard/catalog';
+import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
+import { WISHLIST_NEWEST, WISHLIST_OLDEST, WISHLIST_COUNT } from './fixtures/dashboard';
+import { createTestOwner, deleteTestOwner } from './support/auth';
+import {
+  assertFixtureServer,
+  cookieHeader,
+  DASHBOARD_WORDS,
+  dashboardOwnerSession,
+  signInAs,
+  withoutAddress,
+  type SessionCookies,
+} from './support/dashboard';
+import { TREE_A_HOST } from './support/hosts';
+import { expect, test } from './support/test';
+
+/**
+ * The owner-only Dashboard over HTTP and in the browser, against the local
+ * production build. Its data comes from e2e/fixtures/dashboard.ts through the
+ * test-only fetch hook: every name on screen is fixture data, so seeing one
+ * proves the hook answered (a real read would show other names, or fail).
+ *
+ * One worker runs this file's tests in order, so the allowlisted account
+ * verifies its magic link once per project.
+ */
+test.describe.configure({ mode: 'default' });
+
+const DASHBOARD_PATHS = ['/dashboard', '/dashboard/wishlist'];
+
+/** An address the site has never had, with as many segments as `path`. */
+const unknownLike = (path: string) =>
+  path
+    .split('/')
+    .map((s, i) => (s ? `no-such-page-${i}` : s))
+    .join('/');
+
+/** Headers a visitor could compare between two 404s (not the per-response ones). */
+function comparableHeaders(res: APIResponse) {
+  const { date, 'set-cookie': _cookie, 'keep-alive': _keepAlive, connection, 'transfer-encoding': _te, ...rest } = res.headers();
+  void date;
+  void _cookie;
+  void _keepAlive;
+  void connection;
+  void _te;
+  return rest;
+}
+
+/** `path` refused for this caller: the same 404 as an unknown address, with nothing of the Dashboard in it. */
+async function expectRefusedLikeUnknown(
+  request: APIRequestContext,
+  path: string,
+  headers: Record<string, string> = {},
+) {
+  const other = unknownLike(path);
+  const [refused, unknown] = await Promise.all([
+    request.get(path, { headers, maxRedirects: 0 }),
+    request.get(other, { headers, maxRedirects: 0 }),
+  ]);
+  expect(unknown.status()).toBe(404);
+  expect(refused.status()).toBe(404);
+  expect(comparableHeaders(refused)).toEqual(comparableHeaders(unknown));
+
+  const body = await refused.text();
+  for (const word of DASHBOARD_WORDS) expect(body, `refused ${path} mentions ${word}`).not.toContain(word);
+  expect(withoutAddress(body, path)).toBe(withoutAddress(await unknown.text(), other));
+}
+
+let owner: SessionCookies;
+test.beforeAll(async () => {
+  // Before any Dashboard request: an ordinary server would show the real Wish list.
+  await assertFixtureServer();
+  owner = await dashboardOwnerSession();
+});
+
+test.describe('who gets a 404', () => {
+  for (const path of DASHBOARD_PATHS) {
+    test(`${path} without a session is the same 404 as an unknown address`, async ({ request }) => {
+      await expectRefusedLikeUnknown(request, path);
+    });
+
+    test(`${path} for a signed-in Owner not on the allowlist is the same 404`, async ({ request }) => {
+      const stranger = await createTestOwner();
+      try {
+        await expectRefusedLikeUnknown(request, path, { cookie: cookieHeader(stranger.cookies) });
+      } finally {
+        await deleteTestOwner(stranger);
+      }
+    });
+
+    test(`${path} on a Dedicated domain is the same 404, even with the allowlisted session`, async ({ request }) => {
+      await expectRefusedLikeUnknown(request, path, { host: TREE_A_HOST, cookie: cookieHeader(owner) });
+    });
+  }
+
+  test('a browser cannot open the Dashboard by sending the proxy’s switch itself, in any case of the address', async ({ request }) => {
+    for (const path of ['/dashboard', '/Dashboard', '/DASHBOARD/wishlist']) {
+      await expectRefusedLikeUnknown(request, path, { 'x-dashboard-open': '1' });
+    }
+  });
+
+  test('the address in another case is the same 404 for a caller not allowed', async ({ request }) => {
+    for (const path of ['/Dashboard', '/DASHBOARD/wishlist']) await expectRefusedLikeUnknown(request, path);
+  });
+
+  test('the pages’ own address is the same 404 as an unknown one, even for the allowlisted account', async ({ request }) => {
+    const callers: Record<string, string>[] = [
+      {},
+      { 'x-dashboard-open': '1' },
+      { cookie: cookieHeader(owner) },
+      { cookie: cookieHeader(owner), 'x-dashboard-open': '1' },
+      { host: TREE_A_HOST, cookie: cookieHeader(owner), 'x-dashboard-open': '1' },
+    ];
+    for (const path of ['/site-dashboard', '/site-dashboard/wishlist', '/Site-Dashboard/wishlist']) {
+      for (const headers of callers) await expectRefusedLikeUnknown(request, path, headers);
+    }
+  });
+
+  test('an unknown group is a 404 for the allowlisted account too', async ({ request }) => {
+    const res = await request.get('/dashboard/no-such-group', { headers: { cookie: cookieHeader(owner) } });
+    expect(res.status()).toBe(404);
+  });
+});
+
+test.describe('the allowlisted account', () => {
+  for (const path of [...DASHBOARD_PATHS, '/Dashboard', '/DASHBOARD/wishlist']) {
+    test(`${path} answers 200, never indexed and never cached`, async ({ request }) => {
+      const res = await request.get(path, { headers: { cookie: cookieHeader(owner) } });
+      expect(res.status()).toBe(200);
+      expect(res.headers()['x-robots-tag']).toBe('noindex, nofollow');
+      const cacheControl = res.headers()['cache-control'];
+      expect(cacheControl).toContain('private');
+      expect(cacheControl).toContain('no-store');
+    });
+  }
+
+  test('sees every group in the sidebar', async ({ page }) => {
+    await openDashboard(page, '/dashboard');
+    const nav = page.getByRole('navigation', { name: '看板导航' });
+    for (const group of GROUPS) await expect(nav.getByRole('link', { name: group.label, exact: true })).toBeVisible();
+    // The sidebar knows where it is from the address the browser shows.
+    await expect(nav.getByRole('link', { name: '概览', exact: true })).toHaveAttribute('aria-current', 'page');
+    await nav.getByRole('link', { name: '健康', exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard\/health$/);
+    await expect(nav.getByRole('link', { name: '健康', exact: true })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('⌘K opens the search and jumps to a group', async ({ page }) => {
+    await openDashboard(page, '/dashboard');
+    await page.keyboard.press('ControlOrMeta+k');
+    const dialog = page.getByRole('dialog', { name: '搜索指标' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('combobox', { name: '指标名称' }).fill('记录接入');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/dashboard\/events$/);
+    await expect(dialog).toBeHidden();
+  });
+
+  test('the theme switches and stays switched after a reload', async ({ page }) => {
+    await openDashboard(page, '/dashboard');
+    const root = page.locator(`#${DASHBOARD_ROOT_ID}`);
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+    await page.getByRole('button', { name: '切换主题' }).click();
+    await expect(root).toHaveAttribute('data-theme', 'light');
+    // The remembered theme is applied before React takes over, without a mismatch.
+    const problems = watchForErrors(page);
+    await page.reload();
+    await expect(root).toHaveAttribute('data-theme', 'light');
+    await page.getByRole('button', { name: '切换主题' }).click();
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+    expect(problems).toEqual([]);
+  });
+
+  test('every screen renders without a console error (no hydration mismatch)', async ({ page }) => {
+    const problems = watchForErrors(page);
+    await signInAs(page.context(), owner);
+    for (const group of GROUPS) {
+      const res = await page.goto(`/dashboard${group.slug ? `/${group.slug}` : ''}`);
+      expect(res?.status(), group.label).toBe(200);
+      await expect(page.getByRole('heading', { name: group.question })).toBeVisible();
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('every funnel step says whether it has data', async ({ page }) => {
+    await openDashboard(page, '/dashboard/funnel');
+    const steps = page.getByRole('region', { name: '六步，从到达首页到礼物送到' }).getByRole('listitem');
+    await expect(steps).toHaveCount(6);
+    for (const [i, state] of ['待接入', '待接入', '已有数据', '已有数据', '已有数据', '待接入'].entries()) {
+      await expect(steps.nth(i).getByText(state, { exact: true })).toBeVisible();
+    }
+  });
+
+  test('one click on a metric’s name opens its definition', async ({ page }) => {
+    await openDashboard(page, '/dashboard/funnel');
+    const name = page.getByRole('button', { name: '注册成功' });
+    await name.click();
+    await expect(name).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator(`#${await name.getAttribute('aria-controls')}`)).toBeVisible();
+  });
+
+  test('the Wish list screen shows every fixture row, renders cleanly and offers no export', async ({ page }) => {
+    const problems = watchForErrors(page);
+    await openDashboard(page, '/dashboard/wishlist');
+    const people = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: '邮箱' }) });
+    // The first and the last of more than 1000 rows: both pages of the read arrived.
+    await expect(people.getByRole('cell', { name: WISHLIST_NEWEST.email, exact: true })).toBeVisible();
+    await expect(people.getByRole('cell', { name: WISHLIST_OLDEST.email, exact: true })).toBeAttached();
+    await expect(people.getByRole('row')).toHaveCount(WISHLIST_COUNT + 1);
+    await expect(page.getByRole('button', { name: /导出|下载|复制|export|download|copy|csv/i })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /导出|下载|复制|export|download|copy|csv/i })).toHaveCount(0);
+    // Hydration problems surface as console errors once the page is interactive.
+    await page.getByRole('button', { name: '切换主题' }).click();
+    expect(problems).toEqual([]);
+  });
+});
+
+test('on a phone the groups sit in a drawer', { tag: '@iphone' }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the drawer is the phone layout');
+  await openDashboard(page, '/dashboard');
+  const nav = page.getByRole('navigation', { name: '看板导航' });
+  await expect(nav).toBeHidden();
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await expect(nav).toBeVisible();
+  await nav.getByRole('link', { name: '等候名单', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/wishlist$/);
+  await expect(page.getByRole('cell', { name: WISHLIST_NEWEST.email, exact: true }).first()).toBeVisible();
+});
+
+async function openDashboard(page: Page, path: string) {
+  await signInAs(page.context(), owner);
+  const res = await page.goto(path);
+  expect(res?.status()).toBe(200);
+}
+
+/** Console errors and uncaught page errors, collected as they happen. */
+function watchForErrors(page: Page): string[] {
+  const problems: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(m.text());
+  });
+  page.on('pageerror', (e) => problems.push(e.message));
+  return problems;
+}

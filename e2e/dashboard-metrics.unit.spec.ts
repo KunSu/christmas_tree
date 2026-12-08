@@ -1,0 +1,529 @@
+import { expect, test } from '@playwright/test';
+import { computeView, parseWindow } from '../src/dashboard/metrics';
+import type { DashboardSnapshot, PhotoRow, TreeRow, UserRow, WindowKey, WishlistRow } from '../src/dashboard/types';
+
+/**
+ * The Dashboard's numbers, from in-memory snapshots. Expected values are
+ * worked out by hand from the rows each test builds, never recomputed the way
+ * the code does.
+ */
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const KUN = '11111111-2222-4333-8444-555555555555';
+
+/** 2026-12-08 12:00 in Los Angeles (PST, UTC−8). */
+const NOON_DEC_8 = new Date('2026-12-08T20:00:00Z');
+
+function snapshot(parts: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
+  return {
+    wishlist: [],
+    users: [],
+    trees: [],
+    photos: [],
+    sitePhotoCount: 0,
+    sizes: { state: 'ok', dbBytes: 0, storageBytes: 0 },
+    ...parts,
+  };
+}
+
+let seq = 0;
+function wish(createdAt: string, country: string | null = 'GB', email?: string): WishlistRow {
+  seq += 1;
+  return { firstName: `Fake${seq}`, lastName: 'Person', email: email ?? `fake${seq}@example.org`, country, createdAt };
+}
+const user = (id: string, createdAt: string, email: string | null = `${id}@example.org`): UserRow => ({ id, email, createdAt });
+const tree = (
+  id: string,
+  ownerId: string,
+  createdAt: string,
+  deletedAt: string | null = null,
+  purgeClaimedAt: string | null = null,
+): TreeRow => ({ id, ownerId, createdAt, deletedAt, purgeClaimedAt });
+const photo = (treeId: string, createdAt: string): PhotoRow => ({ treeId, createdAt });
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function view(snap: DashboardSnapshot, opts: { window?: WindowKey; now?: Date; internalIds?: string[]; projectRef?: string | null } = {}) {
+  return computeView(snap, opts.window ?? '7d', opts.now ?? NOON_DEC_8, {
+    internalIds: opts.internalIds ?? [KUN],
+    projectRef: opts.projectRef === undefined ? 'abcdefghijklmnop' : opts.projectRef,
+  });
+}
+
+test.describe('Los Angeles days', () => {
+  test('today is the LA calendar day, not the UTC one', () => {
+    // 2026-12-09 07:59 UTC is still 23:59 on the 8th in LA; 08:00 UTC is the 9th.
+    expect(view(snapshot(), { now: new Date('2026-12-09T07:59:59Z') }).today).toBe('2026-12-08');
+    expect(view(snapshot(), { now: new Date('2026-12-09T08:00:00Z') }).today).toBe('2026-12-09');
+  });
+
+  test('a join at 23:59 LA counts on that day and one a minute later on the next', () => {
+    const v = view(snapshot({ wishlist: [wish('2026-12-08T07:59:00Z'), wish('2026-12-08T08:00:00Z')] }));
+    const byDay = Object.fromEntries(v.wishlist.daily.map((d) => [d.day, d.count]));
+    expect(byDay['2026-12-07']).toBe(1);
+    expect(byDay['2026-12-08']).toBe(1);
+  });
+
+  test('days follow daylight saving time (midnight is 07:00 UTC in summer)', () => {
+    const summerNow = new Date('2027-07-10T19:00:00Z');
+    const v = view(snapshot({ wishlist: [wish('2027-07-10T06:59:00Z'), wish('2027-07-10T07:00:00Z')] }), { now: summerNow });
+    const byDay = Object.fromEntries(v.wishlist.daily.map((d) => [d.day, d.count]));
+    expect(byDay['2027-07-09']).toBe(1);
+    expect(byDay['2027-07-10']).toBe(1);
+  });
+
+  test('the daily series is the 365 days ending today, oldest first, with the launch day', () => {
+    const v = view(snapshot());
+    expect(v.wishlist.daily).toHaveLength(365);
+    expect(v.wishlist.daily[0].day).toBe('2025-12-09');
+    expect(v.wishlist.daily[364].day).toBe('2026-12-08');
+    expect(v.wishlist.daily.every((d) => d.count === 0)).toBe(true);
+    expect(v.launchDay).toBe('2026-12-06');
+    expect(v.wishlist.daily.map((d) => d.day)).toContain('2026-12-06');
+  });
+
+  test('the series crosses the spring-forward and fall-back days without gaps or repeats', () => {
+    const v = view(snapshot(), { now: new Date('2027-11-20T20:00:00Z') });
+    const days = v.wishlist.daily.map((d) => d.day);
+    expect(new Set(days).size).toBe(365);
+    expect(days).toContain('2027-03-14');
+    expect(days).toContain('2027-11-07');
+    expect(days[0]).toBe('2026-11-21');
+    expect(days[364]).toBe('2027-11-20');
+  });
+});
+
+test.describe('the time window', () => {
+  test('parses the search parameter and falls back to the last 7 days', () => {
+    expect(parseWindow('today')).toBe('today');
+    expect(parseWindow('launch')).toBe('launch');
+    expect(parseWindow(['7d', 'today'])).toBe('7d');
+    expect(parseWindow('30d')).toBe('7d');
+    expect(parseWindow(undefined)).toBe('7d');
+  });
+
+  test('counts Wish list joins inside the window only', () => {
+    const wishlist = [
+      wish('2026-12-08T09:00:00Z'), // Dec 8 01:00 LA: today
+      wish('2026-12-02T09:00:00Z'), // Dec 2: the 7th day back, inside 7 days
+      wish('2026-12-02T07:00:00Z'), // Dec 1 23:00 LA: outside 7 days, and before launch
+      wish('2026-12-06T09:00:00Z'), // launch day
+      wish('2026-11-20T09:00:00Z'), // before launch
+    ];
+    const snap = snapshot({ wishlist });
+    expect(view(snap, { window: 'today' }).wishlist.joinsInWindow).toBe(1);
+    expect(view(snap, { window: '7d' }).wishlist.joinsInWindow).toBe(3);
+    expect(view(snap, { window: 'launch' }).wishlist.joinsInWindow).toBe(2);
+  });
+});
+
+test.describe('the Wish list', () => {
+  test('lists rows newest first with the country English name, Unknown for no country', () => {
+    const v = view(
+      snapshot({
+        wishlist: [
+          { firstName: 'Ann', lastName: 'Old', email: 'ann@example.org', country: null, createdAt: '2026-11-01T10:00:00Z' },
+          { firstName: 'Bo', lastName: 'New', email: 'bo@example.org', country: 'DE', createdAt: '2026-12-08T10:00:00Z' },
+          { firstName: 'Cy', lastName: 'Mid', email: 'cy@example.org', country: 'JP', createdAt: '2026-12-01T10:00:00Z' },
+        ],
+      }),
+    );
+    expect(v.wishlist.rows).toEqual([
+      { firstName: 'Bo', lastName: 'New', email: 'bo@example.org', countryCode: 'DE', countryName: 'Germany', joinedAt: '2026-12-08T10:00:00Z' },
+      { firstName: 'Cy', lastName: 'Mid', email: 'cy@example.org', countryCode: 'JP', countryName: 'Japan', joinedAt: '2026-12-01T10:00:00Z' },
+      { firstName: 'Ann', lastName: 'Old', email: 'ann@example.org', countryCode: null, countryName: 'Unknown', joinedAt: '2026-11-01T10:00:00Z' },
+    ]);
+    expect(v.wishlist.total).toBe(3);
+  });
+
+  test('counts people per country with share, new in 7 days, US flagged, sorted by count then name', () => {
+    const v = view(
+      snapshot({
+        wishlist: [
+          wish('2026-12-08T10:00:00Z', 'US'),
+          wish('2026-11-01T10:00:00Z', 'US'),
+          wish('2026-12-02T09:00:00Z', 'FR'), // Dec 2 LA: inside the 7 days
+          wish('2026-12-02T07:00:00Z', 'FR'), // Dec 1 23:00 LA: outside
+          wish('2026-12-05T10:00:00Z', 'CA'),
+          wish('2026-10-01T10:00:00Z', null),
+          wish('2026-10-02T10:00:00Z', 'AU'),
+          wish('2026-10-03T10:00:00Z', 'AU'),
+        ],
+      }),
+    );
+    expect(v.wishlist.byCountry).toEqual([
+      { code: 'AU', name: 'Australia', count: 2, share: 0.25, new7d: 0, flagged: false },
+      { code: 'FR', name: 'France', count: 2, share: 0.25, new7d: 1, flagged: false },
+      { code: 'US', name: 'United States', count: 2, share: 0.25, new7d: 1, flagged: true },
+      { code: 'CA', name: 'Canada', count: 1, share: 0.125, new7d: 1, flagged: false },
+      { code: null, name: 'Unknown', count: 1, share: 0.125, new7d: 0, flagged: false },
+    ]);
+    expect(v.wishlist.total).toBe(8);
+    expect(v.wishlist.usCount).toBe(2);
+  });
+
+  test('new in 7 days does not change with the window', () => {
+    const snap = snapshot({ wishlist: [wish('2026-12-03T10:00:00Z', 'FR')] });
+    expect(view(snap, { window: 'today' }).wishlist.byCountry[0].new7d).toBe(1);
+    expect(view(snap, { window: 'launch' }).wishlist.byCountry[0].new7d).toBe(1);
+  });
+
+  test("leaves the automated tests' rows out of the list, countries, joins and the daily series", () => {
+    const v = view(
+      snapshot({
+        wishlist: [
+          wish('2026-12-08T10:00:00Z', 'GB', 'real@example.org'),
+          wish('2026-12-08T10:00:00Z', 'US', 'e2e-wish-0f0e@example.com'),
+          wish('2026-12-08T10:00:00Z', 'US', 'E2E-Wish-ABC@Example.COM'),
+          wish('2026-12-08T10:00:00Z', 'GB', 'e2e-someone@example.com.au'),
+        ],
+      }),
+    );
+    expect(v.wishlist.rows.map((r) => r.email)).toEqual(['real@example.org', 'e2e-someone@example.com.au']);
+    expect(v.wishlist.total).toBe(2);
+    expect(v.wishlist.byCountry.map((c) => c.code)).toEqual(['GB']);
+    expect(v.wishlist.usCount).toBe(0);
+    expect(v.wishlist.joinsInWindow).toBe(2);
+    expect(v.wishlist.daily.at(-1)).toEqual({ day: '2026-12-08', count: 2 });
+  });
+
+  test('US people on the Wish list are flagged yellow and listed for attention', () => {
+    const v = view(snapshot({ wishlist: [wish('2026-12-08T10:00:00Z', 'US'), wish('2026-12-07T10:00:00Z', 'US'), wish('2026-12-07T10:00:00Z', 'GB')] }));
+    expect(v.statuses.wishlistByCountry).toBe('warn');
+    expect(v.attention).toHaveLength(1);
+    expect(v.attention[0]).toMatchObject({ metric: 'wishlistByCountry', status: 'warn', reading: '2 人' });
+    expect(v.attention[0].what).toContain('2');
+  });
+
+  test('an empty Wish list has no countries and no US flag', () => {
+    const v = view(snapshot());
+    expect(v.wishlist.byCountry).toEqual([]);
+    expect(v.wishlist.total).toBe(0);
+    expect(v.statuses.wishlistByCountry ?? 'none').toBe('none');
+    expect(v.attention).toEqual([]);
+  });
+});
+
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+
+test.describe('capacity', () => {
+  const capacity = (snap: DashboardSnapshot) => Object.fromEntries(view(snap).health.capacity.map((c) => [c.key, c]));
+
+  test('shows used over limit for site photos, Wish list rows, file storage and database', () => {
+    const c = capacity(
+      snapshot({ sitePhotoCount: 300, wishlist: [wish('2026-12-08T10:00:00Z')], sizes: { state: 'ok', dbBytes: 50 * MB, storageBytes: GB / 4 } }),
+    );
+    expect(c.sitePhotos).toMatchObject({ used: 300, limit: 1500, unit: 'count', ratio: 0.2, status: 'none' });
+    expect(c.wishlistRows).toMatchObject({ used: 1, limit: 10000, unit: 'count', ratio: 0.0001, status: 'none' });
+    expect(c.fileStorage).toMatchObject({ used: GB / 4, limit: GB, unit: 'bytes', ratio: 0.25, status: 'none' });
+    expect(c.database).toMatchObject({ used: 50 * MB, limit: 500 * MB, unit: 'bytes', ratio: 0.1, status: 'none' });
+    expect(view(snapshot()).health.capacity.map((i) => i.key)).toEqual(['sitePhotos', 'wishlistRows', 'fileStorage', 'database']);
+  });
+
+  test('turns yellow at 80% and red at 100%, not at 79.9%', () => {
+    const at = (sitePhotoCount: number, dbBytes: number, storageBytes: number) =>
+      capacity(snapshot({ sitePhotoCount, sizes: { state: 'ok', dbBytes, storageBytes } }));
+    const below = at(1199, 419_430_399, 858_993_459);
+    expect([below.sitePhotos.status, below.database.status, below.fileStorage.status]).toEqual(['none', 'none', 'none']);
+    const eighty = at(1200, 419_430_400, 858_993_460);
+    expect([eighty.sitePhotos.status, eighty.database.status, eighty.fileStorage.status]).toEqual(['warn', 'warn', 'warn']);
+    const full = at(1500, 500 * MB, GB);
+    expect([full.sitePhotos.status, full.database.status, full.fileStorage.status]).toEqual(['alert', 'alert', 'alert']);
+    expect(at(1501, 0, 0).sitePhotos.status).toBe('alert');
+  });
+
+  test("Wish list rows count every row, the tests' rows too, because the limit sees them all", () => {
+    const rows = Array.from({ length: 8000 }, (_, i) =>
+      wish('2026-12-01T10:00:00Z', 'GB', i % 2 ? `e2e-wish-${i}@example.com` : undefined),
+    );
+    const v = view(snapshot({ wishlist: rows }));
+    expect(v.health.capacity.find((c) => c.key === 'wishlistRows')).toMatchObject({ used: 8000, status: 'warn' });
+    expect(v.wishlist.total).toBe(4000);
+    expect(capacity(snapshot({ wishlist: rows.slice(1) })).wishlistRows.status).toBe('none');
+  });
+
+  test('sizes not readable yet: unknown, yellow, and says the migration is not applied', () => {
+    const c = capacity(snapshot({ sizes: { state: 'missing' } }));
+    for (const key of ['fileStorage', 'database'] as const) {
+      expect(c[key]).toMatchObject({ used: null, ratio: null, status: 'warn', unreadableReason: '迁移未应用' });
+    }
+    expect(c.sitePhotos.unreadableReason).toBeUndefined();
+  });
+
+  test('sizes that failed to read: unknown, yellow, read failure', () => {
+    const c = capacity(snapshot({ sizes: { state: 'error' } }));
+    expect(c.fileStorage).toMatchObject({ used: null, status: 'warn', unreadableReason: '读取失败' });
+    expect(c.database).toMatchObject({ used: null, status: 'warn', unreadableReason: '读取失败' });
+  });
+
+  test('the capacity status is its worst item, and each flagged item is listed, red first', () => {
+    const v = view(
+      snapshot({
+        sitePhotoCount: 1230,
+        wishlist: [wish('2026-12-08T10:00:00Z', 'US')],
+        sizes: { state: 'ok', dbBytes: 500 * MB, storageBytes: 0 },
+      }),
+    );
+    expect(v.statuses.capacity).toBe('alert');
+    expect(v.attention.map((a) => [a.metric, a.status])).toEqual([
+      ['capacity', 'alert'],
+      ['capacity', 'warn'],
+      ['wishlistByCountry', 'warn'],
+    ]);
+    expect(v.attention[0].label).toBe('数据库');
+    expect(v.attention[0].reading).toBe('500 MB / 500 MB（100%）');
+    expect(v.attention[1].label).toBe('照片（全站）');
+    expect(v.attention[1].reading).toBe('1 230 / 1 500（82%）');
+    expect(v.attention.every((a) => a.what.length > 0)).toBe(true);
+  });
+
+  test('unreadable sizes are listed for attention with the reason', () => {
+    const v = view(snapshot({ sizes: { state: 'missing' } }));
+    expect(v.statuses.capacity).toBe('warn');
+    expect(v.attention.map((a) => [a.label, a.status, a.reading])).toEqual([
+      ['文件存储', 'warn', '读不到（迁移未应用）'],
+      ['数据库', 'warn', '读不到（迁移未应用）'],
+    ]);
+  });
+
+  test('nothing near a limit: no capacity status and nothing to look at', () => {
+    const v = view(snapshot({ sitePhotoCount: 10 }));
+    expect(v.statuses.capacity ?? 'none').toBe('none');
+    expect(v.attention).toEqual([]);
+  });
+
+  test('links the Supabase usage page for download traffic when the project is known', () => {
+    expect(view(snapshot()).health.egressUrl).toBe('https://supabase.com/dashboard/project/abcdefghijklmnop/usage');
+    expect(view(snapshot(), { projectRef: null }).health.egressUrl).toBeNull();
+  });
+});
+
+const NOW = NOON_DEC_8.getTime();
+const REAL = 'aaaaaaaa-0000-4000-8000-000000000001';
+const REAL_2 = 'aaaaaaaa-0000-4000-8000-000000000002';
+const REAL_3 = 'aaaaaaaa-0000-4000-8000-000000000003';
+const TESTER = 'bbbbbbbb-0000-4000-8000-000000000001';
+const people = [
+  user(REAL, '2026-11-01T10:00:00Z'),
+  user(REAL_2, '2026-11-01T10:00:00Z'),
+  user(REAL_3, '2026-11-01T10:00:00Z'),
+  user(TESTER, '2026-11-01T10:00:00Z', 'e2e-owner-run1-0f0e@example.com'),
+  user(KUN, '2026-11-01T10:00:00Z', 'kun@example.org'),
+];
+
+test.describe('the empty-tree rate', () => {
+  const trees = [
+    tree('has-photo', REAL, iso(NOW - 25 * HOUR)),
+    tree('exactly-24h', REAL, iso(NOW - 24 * HOUR)),
+    tree('too-young', REAL, iso(NOW - 24 * HOUR + 60_000)),
+    tree('deleted', REAL_2, iso(NOW - 48 * HOUR), iso(NOW - 2 * HOUR)),
+    tree('old-empty', REAL_2, iso(NOW - 10 * DAY)),
+    tree('tester-empty', TESTER, iso(NOW - 10 * DAY)),
+    tree('kun-empty', KUN, iso(NOW - 10 * DAY)),
+  ];
+  const photos = [photo('has-photo', iso(NOW - 20 * HOUR))];
+
+  test('counts trees at least 24 hours old and not deleted, empty when they have no photo', () => {
+    const v = view(snapshot({ users: people, trees, photos }));
+    expect(v.health.emptyTrees).toEqual({ eligible: 3, empty: 2, rate: 2 / 3 });
+  });
+
+  test('is a current state: the window does not change it', () => {
+    const snap = snapshot({ users: people, trees, photos });
+    expect(view(snap, { window: 'today' }).health.emptyTrees).toEqual(view(snap, { window: 'launch' }).health.emptyTrees);
+  });
+
+  test('has no rate when no tree is old enough, and is never coloured', () => {
+    const v = view(snapshot({ users: people, trees: [tree('young', REAL, iso(NOW - HOUR))] }));
+    expect(v.health.emptyTrees).toEqual({ eligible: 0, empty: 0, rate: null });
+    const allEmpty = view(snapshot({ users: people, trees: [tree('old-empty', REAL, iso(NOW - 10 * DAY))] }));
+    expect(allEmpty.health.emptyTrees.rate).toBe(1);
+    expect(allEmpty.statuses.emptyTreeRate).toBeUndefined();
+    expect(allEmpty.attention).toEqual([]);
+  });
+
+  test('internal accounts are recognised whatever the case of the allowlist entry', () => {
+    const v = view(snapshot({ users: people, trees: [tree('kun-empty', KUN, iso(NOW - 10 * DAY))] }), { internalIds: [KUN.toUpperCase()] });
+    expect(v.health.emptyTrees.eligible).toBe(0);
+  });
+});
+
+test.describe('ceilings', () => {
+  const twenty = (treeId: string) => Array.from({ length: 20 }, (_, i) => photo(treeId, iso(NOW - DAY + i * 1000)));
+  const old = iso(NOW - 10 * DAY);
+
+  test('counts trees with 20 photos and owners with 3 trees, deleted ones in their 30 days included', () => {
+    const v = view(
+      snapshot({
+        users: people,
+        trees: [
+          tree('full', REAL, old),
+          tree('full-deleted', REAL, old, iso(NOW - DAY)),
+          tree('full-tester', TESTER, old),
+          tree('three-a', REAL_2, old),
+          tree('three-b', REAL_2, old),
+          tree('three-c', REAL_2, old),
+          tree('two-and-recent-a', REAL_3, old),
+          tree('two-and-recent-b', REAL_3, old),
+          tree('two-and-recent-c', REAL_3, old, iso(NOW - 5 * DAY)),
+          tree('kun-a', KUN, old),
+          tree('kun-b', KUN, old),
+          tree('kun-c', KUN, old),
+          tree('tester-b', TESTER, old),
+          tree('tester-c', TESTER, old),
+        ],
+        photos: [...twenty('full'), ...twenty('full-deleted'), ...twenty('full-tester'), ...twenty('kun-a')],
+      }),
+    );
+    // REAL has 'full' (live) + 'full-deleted' (1 day ago): 2, under the limit.
+    expect(v.health.ceilings.treesAtPhotoLimit).toBe(1);
+    expect(v.health.ceilings.ownersAtTreeLimit).toBe(2);
+  });
+
+  test('a tree deleted more than 30 days ago no longer takes a place', () => {
+    const v = view(
+      snapshot({
+        users: people,
+        trees: [tree('a', REAL, old), tree('b', REAL, old), tree('gone', REAL, iso(NOW - 40 * DAY), iso(NOW - 31 * DAY))],
+      }),
+    );
+    expect(v.health.ceilings.ownersAtTreeLimit).toBe(0);
+  });
+
+  test('a deleted tree the purge has claimed no longer takes a place, as create_tree counts', () => {
+    const v = view(
+      snapshot({
+        users: people,
+        trees: [tree('a', REAL, old), tree('b', REAL, old), tree('claimed', REAL, old, iso(NOW - DAY), iso(NOW - HOUR))],
+      }),
+    );
+    expect(v.health.ceilings.ownersAtTreeLimit).toBe(0);
+  });
+
+  test('median photos per tree, over trees that are not deleted, empty ones included', () => {
+    const v = view(
+      snapshot({
+        users: people,
+        trees: [tree('none', REAL, old), tree('two', REAL, old), tree('five', REAL_2, old), tree('nine', REAL_2, old), tree('del', REAL_3, old, old)],
+        photos: [
+          ...Array.from({ length: 2 }, () => photo('two', old)),
+          ...Array.from({ length: 5 }, () => photo('five', old)),
+          ...Array.from({ length: 9 }, () => photo('nine', old)),
+          ...Array.from({ length: 20 }, () => photo('del', old)),
+        ],
+      }),
+    );
+    // Counts 0, 2, 5, 9: the middle two average to 3.5.
+    expect(v.health.ceilings.medianPhotosPerTree).toBe(3.5);
+    const odd = view(snapshot({ users: people, trees: [tree('one', REAL, old), tree('x', REAL, old), tree('y', REAL, old)], photos: [photo('one', old)] }));
+    expect(odd.health.ceilings.medianPhotosPerTree).toBe(0);
+    expect(view(snapshot({ users: people })).health.ceilings.medianPhotosPerTree).toBeNull();
+  });
+});
+
+test.describe('the new-Owner funnel from the tables', () => {
+  /** 2026-12-20 12:00 in Los Angeles. */
+  const LATER = new Date('2026-12-20T20:00:00Z');
+  const at = (start: string, ms: number) => iso(Date.parse(start) + ms);
+
+  const A = '2026-12-06T18:00:00Z'; // Dec 6 10:00 LA
+  const B = '2026-12-06T20:00:00Z'; // Dec 6 12:00 LA
+  const C = '2026-12-07T07:30:00Z'; // Dec 6 23:30 LA
+  const D = '2026-12-07T08:00:00Z'; // Dec 7 00:00 LA
+  const I = '2026-12-12T18:00:00Z'; // Dec 12: 8 days before today, final
+  const H = '2026-12-13T18:00:00Z'; // Dec 13: 7 days before today, still in progress (a 23:00 sign-up has until today 23:00)
+  const E = '2026-12-14T18:00:00Z'; // Dec 14: in progress
+  const F = '2026-12-20T17:00:00Z'; // today
+  const G = '2026-12-01T18:00:00Z'; // before launch
+
+  const snap = snapshot({
+    users: [
+      user('a', A),
+      user('b', B),
+      user('c', C),
+      user('d', D),
+      user('i', I),
+      user('h', H),
+      user('e', E),
+      user('f', F),
+      user('g', G),
+      user('tester', F, 'e2e-owner-run2-1234@example.com'),
+      user(KUN, F, 'kun@example.org'),
+    ],
+    trees: [
+      tree('a1', 'a', at(A, 2 * HOUR)),
+      tree('a2', 'a', at(A, 30 * HOUR)),
+      tree('b1', 'b', at(B, 7 * DAY)), // exactly 7 days: counts
+      tree('c1', 'c', at(C, 7 * DAY + 1000)), // a second late: does not
+      tree('d1', 'd', at(D, HOUR), at(D, 2 * DAY)), // the first tree, deleted since: still the first
+      tree('d2', 'd', at(D, 2 * HOUR)),
+      tree('e1', 'e', at(E, 10 * HOUR)),
+      tree('g1', 'g', at(G, HOUR)),
+      tree('tester1', 'tester', at(F, HOUR)),
+      tree('kun1', KUN, at(F, HOUR)),
+    ],
+    photos: [
+      photo('a1', at(A, 6 * HOUR)),
+      photo('a1', at(A, 5 * HOUR)), // the earliest photo of a1
+      photo('a2', at(A, 31 * HOUR)),
+      photo('b1', at(B, 7 * DAY)), // exactly 7 days after sign-up: counts
+      photo('d2', at(D, 3 * HOUR)), // not on d's first tree
+      photo('e1', at(E, 7 * DAY + HOUR)), // too late
+      photo('g1', at(G, 2 * HOUR)),
+      photo('tester1', at(F, 2 * HOUR)),
+      photo('kun1', at(F, 2 * HOUR)),
+    ],
+  });
+
+  test('groups non-test, non-internal sign-ups by LA day since launch, with each step', () => {
+    const v = view(snap, { window: 'launch', now: LATER });
+    expect(v.funnel.cohorts).toEqual([
+      { day: '2026-12-06', signedUp: 3, madeFirstTree: 2, addedFirstPhoto: 2, inProgress: false },
+      { day: '2026-12-07', signedUp: 1, madeFirstTree: 1, addedFirstPhoto: 0, inProgress: false },
+      { day: '2026-12-12', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: false },
+      { day: '2026-12-13', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: true },
+      { day: '2026-12-14', signedUp: 1, madeFirstTree: 1, addedFirstPhoto: 0, inProgress: true },
+      { day: '2026-12-20', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: true },
+    ]);
+    expect(v.funnel.totals).toEqual({ signedUp: 8, madeFirstTree: 4, addedFirstPhoto: 2 });
+  });
+
+  test('medians in hours: sign-up to first tree, and first tree to its first photo', () => {
+    const v = view(snap, { window: 'launch', now: LATER });
+    // To first tree: a 2, b 168, d 1, e 10 → (2 + 10) / 2. To first photo: a 3, b 0.
+    expect(v.funnel.medianHoursToFirstTree).toBe(6);
+    expect(v.funnel.medianHoursToFirstPhoto).toBe(1.5);
+  });
+
+  test('the window picks the cohorts', () => {
+    const week = view(snap, { window: '7d', now: LATER });
+    expect(week.funnel.cohorts.map((c) => c.day)).toEqual(['2026-12-14', '2026-12-20']);
+    expect(week.funnel.totals).toEqual({ signedUp: 2, madeFirstTree: 1, addedFirstPhoto: 0 });
+    expect(week.funnel.medianHoursToFirstTree).toBe(10);
+    expect(week.funnel.medianHoursToFirstPhoto).toBeNull();
+
+    const today = view(snap, { window: 'today', now: LATER });
+    expect(today.funnel.cohorts).toEqual([{ day: '2026-12-20', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: true }]);
+    expect(today.funnel.medianHoursToFirstTree).toBeNull();
+  });
+
+  test('windows change flow numbers only, never the current states', () => {
+    const full = snapshot({
+      ...snap,
+      wishlist: [wish('2026-12-20T18:00:00Z', 'US'), wish('2026-12-10T18:00:00Z', 'FR'), wish('2026-11-10T18:00:00Z', null)],
+      sitePhotoCount: 1300,
+    });
+    const views = (['today', '7d', 'launch'] as const).map((w) => view(full, { window: w, now: LATER }));
+    expect(views.map((v) => v.wishlist.joinsInWindow)).toEqual([1, 1, 2]);
+    expect(views.map((v) => v.funnel.totals.signedUp)).toEqual([1, 2, 8]);
+    for (const v of views.slice(1)) {
+      expect(v.health).toEqual(views[0].health);
+      expect(v.wishlist.rows).toEqual(views[0].wishlist.rows);
+      expect(v.wishlist.byCountry).toEqual(views[0].wishlist.byCountry);
+      expect(v.wishlist.daily).toEqual(views[0].wishlist.daily);
+      expect(v.attention).toEqual(views[0].attention);
+      expect(v.statuses).toEqual(views[0].statuses);
+    }
+  });
+});
