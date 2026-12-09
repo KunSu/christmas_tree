@@ -88,7 +88,8 @@ export default async function TreePage({ params }: Props) {
   }
   return (
     <main>
-      <TreeView tree={lookup.tree} page={slug === DEMO_SLUG ? 'demo' : 'tree'}>
+      {/* A Visitor's view (the Demo tree's too: the Dashboard leaves it out by its id). */}
+      <TreeView tree={lookup.tree} page={slug === DEMO_SLUG ? 'demo' : 'tree'} visitorSlug={slug}>
         {slug === DEMO_SLUG && (
           // Only the demo invites a tree of your own; on someone's tree it would intrude. Bottom-left,
           // below the foot of the tree and level with the music button.

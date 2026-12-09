@@ -35,8 +35,9 @@ export type ExperienceLayout = 'page' | 'hero';
  * `fill`: a `page` tree sized by its parent box instead of the screen (the
  * owner's page, where the edit drawer takes part of the screen).
  * `page`: which page shows this scene, for its scene_start and scene_load Events.
+ * `onStarted`: called once the scene has started (shown), e.g. to record a Visitor's view.
  */
-const Experience: React.FC<{ page: ScenePage; layout?: ExperienceLayout; fill?: boolean }> = ({ page, layout = 'page', fill = false }) => {
+const Experience: React.FC<{ page: ScenePage; layout?: ExperienceLayout; fill?: boolean; onStarted?: () => void }> = ({ page, layout = 'page', fill = false, onStarted }) => {
     const toggleMode = useStore((state) => state.toggleMode);
     const mode = useStore((state) => state.mode);
     const presetStyle = usePresetStyle();
@@ -97,6 +98,9 @@ const Experience: React.FC<{ page: ScenePage; layout?: ExperienceLayout; fill?: 
     useEffect(() => {
         if (outcome) treeReady?.();
     }, [outcome, treeReady]);
+    useEffect(() => {
+        if (outcome === 'ok') onStarted?.();
+    }, [outcome, onStarted]);
 
     // Show fallback UI if WebGL is not supported
     if (webglStatus === 'unsupported') {
