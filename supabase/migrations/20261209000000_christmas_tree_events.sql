@@ -54,6 +54,8 @@ create table christmas_tree.events (
 -- sign-in click, the backfills at sign-in).
 create index events_name_ts_idx on christmas_tree.events (name, ts);
 create index events_visitor_id_idx on christmas_tree.events (visitor_id, name, ts) where visitor_id is not null;
+-- Whether an account has signed in before (is_new_user).
+create index events_auth_user_idx on christmas_tree.events (user_id) where name = 'auth_result';
 
 create table christmas_tree.events_turned_away (
   day    date not null,  -- America/Los_Angeles
@@ -272,10 +274,14 @@ begin
       when 'auth_result' then
         v_row_vid := v_visitor;
         v_row_user := v_user;
-        -- A new account: created after this browser's first stored sign-in click.
+        -- A new account: created after this browser's first stored sign-in
+        -- click, and never signed in successfully before (so signing in again
+        -- on the same browser is not a new account a second time).
         v_props := v_props || jsonb_build_object('is_new_user', coalesce(
           (select u.created_at > (select min(e.ts) from christmas_tree.events e
                                    where e.visitor_id = v_visitor and e.name = 'click_sign_in')
+                  and not exists (select 1 from christmas_tree.events e
+                                   where e.name = 'auth_result' and e.user_id = v_user and e.props->>'result' = 'ok')
              from auth.users u where u.id = v_user), false));
       else
         null;

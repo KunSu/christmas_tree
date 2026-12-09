@@ -15,8 +15,11 @@ begin;
 \set v_plain '''18181818-0000-4000-a000-000000000005'''
 \set v_fail '''18181818-0000-4000-a000-000000000006'''
 \set v_busy '''18181818-0000-4000-a000-000000000007'''
+\set u_retry '''eeeeeeee-0000-4000-a000-00000000000e'''
+\set v_retry '''18181818-0000-4000-a000-000000000008'''
 insert into auth.users (id, email, aud, role, created_at) values
   (:u_new, 'tree-test-new@example.test', 'authenticated', 'authenticated', now() + interval '1 minute'),
+  (:u_retry, 'tree-test-retry@example.test', 'authenticated', 'authenticated', now() + interval '1 minute'),
   (:u_old, 'tree-test-old@example.test', 'authenticated', 'authenticated', now() - interval '1 day');
 
 create function tests.ctx(source text, visitor uuid, usr uuid, internal boolean default false)
@@ -79,7 +82,19 @@ select tests.sign_in(:v_none, :u_old, 'ok', false, '{"is_new_user":true}');
 select tests.sign_in(:v_click, :u_new, 'ok', false, '{"is_new_user":false}');
 :as_admin
 select tests.ok('a caller''s is_new_user is ignored both ways',
-  tests.new_user_of(:v_none, :u_old) = 'false' and tests.new_user_of(:v_click, :u_new) = 'true,true');
+  tests.new_user_of(:v_none, :u_old) = 'false' and tests.new_user_of(:v_click, :u_new) = 'true,false',
+  tests.new_user_of(:v_click, :u_new));
+
+-- Only the account's first successful sign-in is new: a later one on the same
+-- browser is not (an earlier failed one, which has no account, changes nothing).
+:as_service
+select christmas_tree.log_event('[{"name":"click_sign_in","props":{"placement":"hero"}}]', tests.ctx('browser', :v_retry, null));
+select tests.sign_in(:v_retry, null, 'failed');
+select tests.sign_in(:v_retry, :u_retry);
+select tests.sign_in(:v_retry, :u_retry);
+:as_admin
+select tests.ok('a second sign-in of a new account on the same browser is not new',
+  tests.new_user_of(:v_retry, :u_retry) = 'true,false', tests.new_user_of(:v_retry, :u_retry));
 
 -- Internal backfill: only that Visitor ID's earlier Events, only for an internal sign-in.
 :as_service

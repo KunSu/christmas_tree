@@ -308,7 +308,9 @@ select tests.clean();
 \set u_old '''dddddddd-0000-4000-a000-00000000000d'''
 \set v_click '''99999999-0000-4000-a000-000000000009'''
 \set v_early '''99999999-0000-4000-a000-00000000000e'''
+\set u_early '''eeeeeeee-0000-4000-a000-00000000000e'''
 insert into auth.users (id, email, aud, role, created_at) values
+  (:u_early, 'tree-test-early@example.test', 'authenticated', 'authenticated', now() - interval '1 day'),
   (:u_new, 'tree-test-new@example.test', 'authenticated', 'authenticated', now() + interval '1 minute'),
   (:u_old, 'tree-test-old@example.test', 'authenticated', 'authenticated', now() - interval '1 day');
 -- The early visitor clicked two days ago (before recording in this test) and again now.
@@ -326,7 +328,7 @@ select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"ok"}}
 select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"ok","is_new_user":true}}]', tests.ctx('server', :v_click, :u_old));
 select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"ok"}}]', tests.ctx('server', '12121212-0000-4000-a000-000000000012', :u_new));
 select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"ok"}}]', tests.ctx('server', null, :u_new));
-select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"ok"}}]', tests.ctx('server', :v_early, :u_old));
+select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"ok"}}]', tests.ctx('server', :v_early, :u_early));
 select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"failed"}}]', tests.ctx('server', :v_click, null));
 :as_admin
 select tests.ok('is_new_user: account created after the visitor''s first sign-in click',
