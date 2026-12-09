@@ -30,8 +30,11 @@ export default function PrivacyPage() {
             </li>
           </ul>
           <p>
-            There are no ads or trackers. The only cookies are the ones that keep you signed in and, when you open a tree
-            that has a PIN, one that remembers that PIN on your device for 30 days so you don’t have to type it again.
+            There are no ads and no third-party trackers. The site counts its own visits and clicks, using a random ID
+            cookie that holds no name, email address or IP address; we keep that for 400 days and don’t sell it or
+            share it with anyone else. The other cookies are the one that keeps you signed in, that random ID, and,
+            when you open a tree that has a PIN, one that remembers that PIN on your device for 30 days so you don’t
+            have to type it again.
           </p>
         </section>
 

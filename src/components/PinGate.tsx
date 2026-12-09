@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useRef, useState, useTransition } from 'react';
 import { currentTheme } from '../config/theme';
+import { recordEvent } from '../events/client';
 import { PIN_LENGTH, pinNotice } from '../tree/pin';
 import { forgetTreePin, submitTreePin } from '../tree/pinActions';
 import { GLASS_PANEL } from './glass';
@@ -15,6 +16,9 @@ const empty = () => Array.from({ length: PIN_LENGTH }, () => '');
  * four digit boxes, nothing of the tree. Deliberately no 3D scene, photos,
  * video or tree fonts here; the page swaps this for the tree once the server
  * has the PIN (from the cookie the action sets).
+ *
+ * Records `pin_result` with the slug: `shown` when it is displayed, then
+ * `ok`, `wrong` or `locked` for each try. Never the PIN or how many tries.
  */
 export default function PinGate({
   slug,
@@ -42,6 +46,14 @@ export default function PinGate({
     if (staleCookie) forgetTreePin(slug).catch(() => {});
   }, [slug, staleCookie]);
 
+  // Once per mount, also under Strict Mode's double effect in development.
+  const shown = useRef(false);
+  useEffect(() => {
+    if (shown.current) return;
+    shown.current = true;
+    recordEvent('pin_result', { result: 'shown' }, { slug });
+  }, [slug]);
+
   // An iPhone's keyboard scrolls the page up to the boxes; the tree that replaces this page starts at the top.
   useEffect(() => () => window.scrollTo(0, 0), []);
 
@@ -60,6 +72,7 @@ export default function PinGate({
   const check = (pin: string) =>
     startChecking(async () => {
       const result = await submitTreePin(slug, pin);
+      recordEvent('pin_result', { result: result.ok ? 'ok' : result.lockedUntil ? 'locked' : 'wrong' }, { slug });
       if (result.ok) {
         router.refresh();
         return;

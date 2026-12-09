@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { recordEvent } from '../../events/client';
 import { PrepareError, preparePhoto } from '../../owner/image';
 import type { OwnedTreeForEdit } from '../../owner/loadOwnedTree';
 import { MAX_PHOTOS, noteForDb, SITE_FULL, signatureForDb, TREE_FULL } from '../../owner/photoRules';
@@ -170,6 +171,7 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
       try {
         prepared = await preparePhoto(file);
       } catch (e) {
+        recordEvent('photo_upload', { result: 'failed', stage: 'prepare', ...(e instanceof PrepareError ? { error_code: e.reason } : {}) });
         notify(prepareMessage(file, e));
         done(key);
         continue;
@@ -187,6 +189,10 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
         return r;
       });
       done(key);
+      recordEvent(
+        'photo_upload',
+        result.ok ? { result: 'ok' } : { result: 'failed', stage: result.stage, ...(result.code ? { error_code: result.code } : {}) },
+      );
       if (!result.ok) {
         notify(result.message);
         // A full tree or site stays full for the rest of the batch.
@@ -356,7 +362,7 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
         // A containing block for the scene's fixed overlays (loading screen, music button).
         style={{ transform: 'translateZ(0)' }}
       >
-        <TreeView tree={tree} fill />
+        <TreeView tree={tree} page="owner" fill />
       </div>
 
       <TreeProvider tree={tree}>
@@ -401,6 +407,7 @@ export default function OwnerTreeView({ initial, shareUrl }: { initial: OwnedTre
           filesLeft={leftover.length > 0}
           onRetryCleanup={retryCleanup}
           freshId={freshId}
+          treeId={treeId}
           shareUrl={shareUrl}
           hasPin={hasPin}
           onSetPin={setPin}

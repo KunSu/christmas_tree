@@ -94,6 +94,13 @@ test('the privacy page says what is kept, who sees it and how to delete it', asy
   await expect(text).toContainText('Only people with that link can open the tree');
   await expect(text).toContainText('or 30 days after you delete the tree');
   await expect(text).toContainText('we keep the tree for 30 days so you can restore it. After 30 days the tree, its photos and its lines are deleted for good.');
+  // The four points the Events spec requires, and the old "no ads or trackers" sentence gone.
+  await expect(text).toContainText('no ads and no third-party trackers');
+  await expect(text).toContainText('counts its own visits and clicks, using a random ID cookie');
+  await expect(text).toContainText('holds no name, email address or IP address');
+  await expect(text).toContainText("don’t sell it or share it with anyone else");
+  await expect(text).toContainText('keep that for 400 days');
+  await expect(text).not.toContainText('There are no ads or trackers.');
 });
 
 test('a new owner names their first tree and lands in it', async ({ page }) => {

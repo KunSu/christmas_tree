@@ -32,6 +32,18 @@ export async function capturedEvents(visitorId: string) {
     .flatMap((w) => w.events.map((event) => ({ ...event, context: w.context })));
 }
 
+/**
+ * Every captured server write (no Visitor ID) holding an Event of this name,
+ * oldest first; each has a server-wide `seq` to tell later ones apart.
+ */
+export async function capturedServerWrites(name: 'server_error' | 'cron_run'): Promise<CapturedWrite[]> {
+  const res = await ok(
+    await fetch(`${NEW_BASE_URL}/api/e2e/events?server=${name}`, { cache: 'no-store' }),
+    'reading the server Events capture',
+  );
+  return ((await res.json()) as { writes: CapturedWrite[] }).writes;
+}
+
 export async function clearCaptured(visitorId: string) {
   await ok(await fetch(captureUrl(visitorId), { method: 'DELETE' }), 'clearing the Events capture');
 }

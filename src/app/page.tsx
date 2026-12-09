@@ -90,7 +90,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           <div
             data-hero-tree
             className="relative -mx-6 my-2 h-[44svh] lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mx-0 lg:my-0 lg:h-[88vh] lg:self-center">
-            <TreeView tree={tree} layout="hero" />
+            <TreeView tree={tree} page="landing" layout="hero" />
           </div>
         )}
         <div className="pb-10 text-center lg:col-start-1 lg:row-start-2 lg:pb-0 lg:text-left">

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '../lib/supabase/client';
 import type { PreparedPhoto } from './image';
-import { photoErrorMessage } from './photoRules';
+import { photoErrorCode, photoErrorMessage } from './photoRules';
 
 /** Bucket from supabase/README.md: public, image/webp only, paths '<tree_id>/<random>.webp'. */
 export const BUCKET = 'christmas-tree';
@@ -38,6 +38,11 @@ export const fromRow = (r: PhotoRow): OwnerPhoto => ({
 
 export type Result<T> = { ok: true; value: T } | { ok: false; message: string };
 
+/** Where adding a photo failed, after the browser prepared it: sending the files, or writing the row. */
+export type AddStage = 'upload' | 'insert';
+/** A failed add also says where it failed and the raw code, for the photo_upload Event. */
+export type AddPhotoResult = { ok: true; value: OwnerPhoto } | { ok: false; message: string; stage: AddStage; code?: string };
+
 const db = (client: SupabaseClient) => client.schema('christmas_tree');
 
 /** Waits between tries of a Storage write: one try now, then one after each delay. */
@@ -58,7 +63,7 @@ const refused = (status: number | undefined) => status !== undefined && status >
  * thrown fetch, for the upload or the insert) the files stay: a row may point
  * at them. `sweepOrphans` removes them later if no row does.
  */
-export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: SupabaseClient = createClient()): Promise<Result<OwnerPhoto>> {
+export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: SupabaseClient = createClient()): Promise<AddPhotoResult> {
   const name = crypto.randomUUID();
   const thumbPath = `${treeId}/${name}-thumb.webp`;
   const fullPath = `${treeId}/${name}-full.webp`;
@@ -66,12 +71,13 @@ export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: 
   const uploaded: string[] = [];
   const options = { contentType: 'image/webp', upsert: false, cacheControl: '31536000' };
 
-  const fail = async (error: { code?: string; message?: string }, status: number | undefined): Promise<Result<OwnerPhoto>> => {
+  const fail = async (stage: AddStage, error: { code?: string; message?: string }, status: number | undefined): Promise<AddPhotoResult> => {
     if (refused(status) && uploaded.length) {
       const left = await removeFiles(uploaded, client);
       if (left.length) console.error('could not remove uploaded files; the next sweep will', left);
     }
-    return { ok: false, message: photoErrorMessage(error) };
+    const code = photoErrorCode(error, status);
+    return { ok: false, message: photoErrorMessage(error), stage, ...(code ? { code } : {}) };
   };
 
   try {
@@ -80,11 +86,15 @@ export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: 
       [fullPath, prepared.full],
     ] as const) {
       const { error } = await storage.upload(path, blob, options);
-      if (error) return await fail({ message: error.message }, 'status' in error ? (error.status as number) : undefined);
+      if (error) {
+        // Storage's own code (e.g. ResourceAlreadyExists) when its answer had one.
+        const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+        return await fail('upload', { message: error.message, code }, 'status' in error ? (error.status as number) : undefined);
+      }
       uploaded.push(path);
     }
   } catch (e) {
-    return await fail({ message: e instanceof Error ? e.message : String(e) }, undefined);
+    return await fail('upload', { message: e instanceof Error ? e.message : String(e) }, undefined);
   }
 
   let answer;
@@ -95,11 +105,11 @@ export async function addPhoto(treeId: string, prepared: PreparedPhoto, client: 
       .select(PHOTO_COLUMNS)
       .single();
   } catch (e) {
-    return await fail({ message: e instanceof Error ? e.message : String(e) }, undefined);
+    return await fail('insert', { message: e instanceof Error ? e.message : String(e) }, undefined);
   }
   const { data, error, status } = answer;
   if (data && !error) return { ok: true, value: fromRow(data as PhotoRow) };
-  return await fail(error ?? {}, status);
+  return await fail('insert', error ?? {}, status);
 }
 
 /** Saves the note and signature (null when empty). */

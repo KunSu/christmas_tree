@@ -306,7 +306,7 @@ function TreeRow({
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-white/65" title={url}>
                   {url.replace(/^https?:\/\//, '')}
                 </span>
-                <CopyLinkButton url={url} label={`Copy the link for ${tree.name}`} onCopied={() => setCopied(true)} />
+                <CopyLinkButton url={url} treeId={tree.id} label={`Copy the link for ${tree.name}`} onCopied={() => setCopied(true)} />
               </div>
               {copied && tree.hasPin && (
                 <p aria-live="polite" className="mt-1.5 pl-4 text-xs font-light text-[#ffe9a3]">
