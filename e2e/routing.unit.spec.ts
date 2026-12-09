@@ -2,6 +2,7 @@ import { loadEnvConfig } from '@next/env';
 import { expect, test } from '@playwright/test';
 import { NextRequest } from 'next/server';
 import { proxy } from '../src/proxy';
+import { capturedServerWrites } from './support/events';
 import { LEGACY_TARGET, OLD_HOST, TEST_SERVER_HOSTS_ENV, TREE_A_HOST, TREE_B_HOST } from './support/hosts';
 
 // HTTP-level checks against the local production server (the custom Host header
@@ -188,11 +189,19 @@ test.describe('keep-alive endpoint', () => {
     expect((await request.get(path, { headers: { authorization: process.env.CRON_SECRET! } })).status()).toBe(401);
   });
 
-  test('the right secret runs the query, then the purge of old deleted trees, and returns 200', async ({ request }) => {
+  test('the right secret runs the query, then the purge of old deleted trees, records the run, and returns 200', async ({ request }) => {
     expect(process.env.CRON_SECRET, 'CRON_SECRET must be set (.env.local)').toBeTruthy();
+    const before = Math.max(0, ...(await capturedServerWrites('cron_run')).map((w) => w.seq));
     const res = await request.get(path, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
     expect(res.status()).toBe(200);
     // The purge's own tests are in purge.unit.spec.ts; here it only has to run cleanly with the server's secret key.
-    expect(await res.json()).toEqual({ ok: true, purge: { purged: expect.any(Number), failed: 0 } });
+    const answer = await res.json();
+    expect(answer).toEqual({ ok: true, purge: { purged: expect.any(Number), failed: 0 } });
+    // One cron_run, captured by the fixture build (this is the only test that runs the job).
+    const runs = (await capturedServerWrites('cron_run')).filter((w) => w.seq > before);
+    expect(runs.map((w) => w.events)).toEqual([
+      [{ name: 'cron_run', props: { awake_ok: true, purged: answer.purge.purged, purge_failed: 0 } }],
+    ]);
+    expect(runs[0].context).toMatchObject({ source: 'server', visitor_id: null, user_id: null, env: 'e2e' });
   });
 });

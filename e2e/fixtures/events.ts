@@ -20,11 +20,14 @@ export interface CapturedWrite {
   answer: { ok: true; accepted: number } | { ok: false; reason: TurnAwayReason; retry_after: number };
   schema: string | null;
   secretKey: boolean;
+  /** Order of capture across the whole server, so a test can ask for what came after a point. */
+  seq: number;
 }
 
 export type TurnAwayReason = 'server_busy' | 'too_frequent';
 
 interface CaptureStore {
+  seq: number;
   writes: CapturedWrite[];
   turnAway: Map<string, { reason: TurnAwayReason; retry_after: number }>;
 }
@@ -35,7 +38,7 @@ const MAX_WRITES = 5000;
 
 function store(): CaptureStore {
   const g = globalThis as typeof globalThis & { [STORE_KEY]?: CaptureStore };
-  g[STORE_KEY] ??= { writes: [], turnAway: new Map() };
+  g[STORE_KEY] ??= { seq: 0, writes: [], turnAway: new Map() };
   return g[STORE_KEY];
 }
 
@@ -59,12 +62,24 @@ export const eventsCaptureFetch: typeof fetch = async (input, init) => {
     answer,
     schema: request.headers.get('content-profile'),
     secretKey: Boolean(process.env.SUPABASE_SECRET_KEY) && request.headers.get('apikey') === process.env.SUPABASE_SECRET_KEY,
+    seq: ++s.seq,
   });
   if (s.writes.length > MAX_WRITES) s.writes.splice(0, s.writes.length - MAX_WRITES);
   return Response.json(answer);
 };
 
 export const capturedWrites = (visitorId: string) => store().writes.filter((w) => w.context?.visitor_id === visitorId);
+
+/**
+ * Server Events carry no Visitor ID (server_error, cron_run), so they cannot
+ * be kept per visitor: every server write without one that holds an Event
+ * of this name. A test tells its own apart by `seq` (what came after it
+ * started) and by what it asserts.
+ */
+export const capturedServerWrites = (name: string) =>
+  store().writes.filter(
+    (w) => w.context?.source === 'server' && w.context?.visitor_id == null && w.events.some((e) => e.name === name),
+  );
 
 export function clearCaptured(visitorId: string) {
   const s = store();
