@@ -275,6 +275,10 @@ begin
     case v_name
       when 'page_view' then
         if v_props->>'page' in ('owner', 'trees') then v_row_user := v_user; end if;
+        -- Its exact time and Visitor ID could be lined up with that Tree's
+        -- hour-cut tree_view, so a tree page view does not keep the Visitor
+        -- ID (as the scene Events of the tree page).
+        if v_props->>'page' = 'tree' then v_row_vid := null; end if;
       when 'photo_upload' then
         v_row_user := v_user;
       when 'copy_link' then

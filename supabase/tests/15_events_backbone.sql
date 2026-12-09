@@ -176,14 +176,14 @@ select christmas_tree.log_event($$[
   {"name":"copy_link","tree_id":"33333333-0000-4000-a000-000000000003"},
   {"name":"copy_link","tree_id":"not-a-uuid","props":{"mark":1}},
   {"name":"scene_start","props":{"page":"tree"}}, {"name":"scene_load","props":{"page":"tree","result":"ok"}},
-  {"name":"scene_start","props":{"page":"demo"}}
+  {"name":"scene_start","props":{"page":"demo"}}, {"name":"page_view","props":{"page":"tree","signed_in":false}}
 ]$$, tests.ctx('browser'));
 select christmas_tree.log_event('[{"name":"server_error","props":{"route":"/"}},{"name":"cron_run"}]', tests.ctx('server'));
 :as_admin
 select tests.ok('page_view keeps user_id only on the owner and trees pages',
   (select array_agg(props->>'page' order by id) from christmas_tree.events where name = 'page_view' and user_id = :user_a)
   = array['owner', 'trees']
-  and (select count(*) from christmas_tree.events where name = 'page_view' and user_id is null) = 2);
+  and (select count(*) from christmas_tree.events where name = 'page_view' and user_id is null) = 3);
 select tests.ok('click_sign_in and wishlist_result carry no user_id',
   (select bool_and(user_id is null) from christmas_tree.events where name in ('click_sign_in', 'wishlist_result')));
 select tests.ok('photo_upload keeps user_id', (select user_id from christmas_tree.events where name = 'photo_upload') = :user_a);
@@ -195,8 +195,13 @@ select tests.ok('scene Events of the tree page have no visitor_id',
   and (select count(*) from christmas_tree.events where name like 'scene_%' and props->>'page' = 'tree') = 2);
 select tests.ok('scene Events of other pages keep the visitor_id',
   (select visitor_id from christmas_tree.events where name = 'scene_start' and props->>'page' = 'demo') = :vid);
+select tests.ok('a tree page view has no visitor_id (it could be lined up with that Tree''s tree_view)',
+  (select visitor_id is null and props = '{"page":"tree","signed_in":false}'
+     from christmas_tree.events where name = 'page_view' and props->>'page' = 'tree'));
 select tests.ok('other browser Events keep the visitor_id',
-  (select bool_and(visitor_id = :vid) from christmas_tree.events where name in ('page_view', 'click_sign_in', 'copy_link')));
+  (select bool_and(visitor_id = :vid) from christmas_tree.events
+    where name in ('page_view', 'click_sign_in', 'copy_link') and props->>'page' is distinct from 'tree')
+  and (select count(*) from christmas_tree.events where visitor_id = :vid) = 10);
 select tests.ok('server_error and cron_run carry neither visitor_id nor user_id',
   (select count(*) from christmas_tree.events where name in ('server_error', 'cron_run') and visitor_id is null and user_id is null) = 2);
 
