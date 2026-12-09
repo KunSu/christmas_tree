@@ -31,7 +31,7 @@ export async function loadOwnedTree(slug: string): Promise<OwnedTreeForEdit | nu
     .select('id, slug, name, style, deleted_at, has_pin')
     .eq('slug', slug)
     .maybeSingle();
-  if (error) throw new Error(`reading tree ${slug} failed: ${error.message}`);
+  if (error) throw new Error(`reading an own tree failed: ${error.message}`); // never the slug: it opens the tree
   if (!tree) return null;
 
   const { data: photos, error: photosError } = await supabase
@@ -40,7 +40,7 @@ export async function loadOwnedTree(slug: string): Promise<OwnedTreeForEdit | nu
     .select(PHOTO_COLUMNS)
     .eq('tree_id', tree.id)
     .order('position');
-  if (photosError) throw new Error(`reading photos of ${slug} failed: ${photosError.message}`);
+  if (photosError) throw new Error(`reading photos of tree ${tree.id} failed: ${photosError.message}`);
 
   return {
     id: tree.id,
