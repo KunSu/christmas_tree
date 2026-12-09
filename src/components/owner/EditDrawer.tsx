@@ -76,6 +76,8 @@ export interface EditDrawerProps {
   filesLeft: boolean;
   onRetryCleanup: () => Promise<void>;
   freshId: string | null;
+  /** The tree's id, for the copy_link Event. */
+  treeId: string;
   shareUrl: string;
   /** Visitors need a PIN to open the tree. */
   hasPin: boolean;
@@ -302,6 +304,7 @@ export default function EditDrawer(props: EditDrawerProps) {
               </button>
               <CopyLinkButton
                 url={props.shareUrl}
+                treeId={props.treeId}
                 label="Copy the link to this tree"
                 text="Copy link"
                 className="!h-[38px] flex-1 !border-transparent !bg-gradient-to-br from-[#FFD700] to-[#FFA500] !font-bold !text-[#3a2300]"

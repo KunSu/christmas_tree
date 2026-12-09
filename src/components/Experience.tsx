@@ -20,6 +20,8 @@ import PhotoAnnouncer from './PhotoAnnouncer';
 import { CloseUpCamera, SceneProbe } from './SceneRig';
 import GradientTitle from './GradientTitle';
 import { usePageLoad } from './landing/PageLoader';
+import type { ScenePage } from '../events/sceneLoad';
+import { useSceneLoad } from '../events/useSceneLoad';
 
 /**
  * `page`: the whole screen is the tree (heading, music, zoom).
@@ -32,8 +34,9 @@ export type ExperienceLayout = 'page' | 'hero';
 /**
  * `fill`: a `page` tree sized by its parent box instead of the screen (the
  * owner's page, where the edit drawer takes part of the screen).
+ * `page`: which page shows this scene, for its scene_start and scene_load Events.
  */
-const Experience: React.FC<{ layout?: ExperienceLayout; fill?: boolean }> = ({ layout = 'page', fill = false }) => {
+const Experience: React.FC<{ page: ScenePage; layout?: ExperienceLayout; fill?: boolean }> = ({ page, layout = 'page', fill = false }) => {
     const toggleMode = useStore((state) => state.toggleMode);
     const mode = useStore((state) => state.mode);
     const presetStyle = usePresetStyle();
@@ -86,11 +89,14 @@ const Experience: React.FC<{ layout?: ExperienceLayout; fill?: boolean }> = ({ l
         }
     }, [active, progress]);
 
-    // Tell the page's loading screen when this tree is ready, or never will be.
+    // How this scene went: shown, or never can be (null while it may still come).
+    // Reported from here alone: the scene_load Event and the page's loading screen.
+    const outcome = started ? 'ok' : webglStatus === 'unsupported' ? 'unsupported' : null;
+    useSceneLoad(page, outcome);
     const treeReady = pageLoad?.treeReady;
     useEffect(() => {
-        if (started || webglStatus === 'unsupported') treeReady?.();
-    }, [started, webglStatus, treeReady]);
+        if (outcome) treeReady?.();
+    }, [outcome, treeReady]);
 
     // Show fallback UI if WebGL is not supported
     if (webglStatus === 'unsupported') {
