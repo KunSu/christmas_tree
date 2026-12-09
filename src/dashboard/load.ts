@@ -3,7 +3,16 @@ import { createClient, type PostgrestError, type SupabaseClient } from '@supabas
 import { dashboardFetch } from './fixtureSeam';
 import { pageByNumber, pageByOffset } from './paging';
 import type { DashboardOwner } from './gate';
-import type { DashboardSnapshot, LoadResult, PhotoRow, SizesReading, TreeRow, UserRow, WishlistRow } from './types';
+import type {
+  DashboardSnapshot,
+  EventsSummaryReading,
+  LoadResult,
+  PhotoRow,
+  SizesReading,
+  TreeRow,
+  UserRow,
+  WishlistRow,
+} from './types';
 
 // Imported trees (not made through the product): excluded by slug, a filter
 // only, never selected or sent anywhere.
@@ -45,6 +54,34 @@ async function readSizes(db: DashboardDb): Promise<SizesReading> {
   const row = Array.isArray(data) ? data[0] : data;
   if (!row || typeof row.db_bytes !== 'number' && typeof row.db_bytes !== 'string') return { state: 'error' };
   return { state: 'ok', dbBytes: Number(row.db_bytes), storageBytes: Number(row.storage_bytes) };
+}
+
+/** `christmas_tree.events_summary()`: distinct states for "not applied yet" vs. a real failure. */
+async function readEventsSummary(db: DashboardDb): Promise<EventsSummaryReading> {
+  const { data, error } = await db.rpc('events_summary');
+  if (error) {
+    if (error.code === 'PGRST202' || /does not exist/i.test(error.message)) return { state: 'missing' };
+    return { state: 'error' };
+  }
+  // A scalar jsonb function: PostgREST answers the value itself, not a row array.
+  const doc = Array.isArray(data) ? data[0] : data;
+  const byNameRaw = doc && typeof doc === 'object' ? (doc as Record<string, unknown>).by_name : null;
+  const turnedAwayRaw = doc && typeof doc === 'object' ? (doc as Record<string, unknown>).turned_away : null;
+  const eventsBytesRaw = doc && typeof doc === 'object' ? (doc as Record<string, unknown>).events_bytes : null;
+  if (!Array.isArray(byNameRaw) || !Array.isArray(turnedAwayRaw)) return { state: 'error' };
+  if (typeof eventsBytesRaw !== 'number' && typeof eventsBytesRaw !== 'string') return { state: 'error' };
+  return {
+    state: 'ok',
+    byName: byNameRaw.map((r) => {
+      const row = r as Record<string, unknown>;
+      return { name: String(row.name), count7d: Number(row.count_7d ?? 0), lastAt: (row.last_at as string | null) ?? null };
+    }),
+    turnedAway: turnedAwayRaw.map((r) => {
+      const row = r as Record<string, unknown>;
+      return { day: String(row.day), reason: row.reason as 'server_busy' | 'too_frequent', count: Number(row.count ?? 0) };
+    }),
+    eventsBytes: Number(eventsBytesRaw),
+  };
 }
 
 interface WishlistRaw {
@@ -91,7 +128,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
   const importedList = `(${IMPORTED_SLUGS.join(',')})`;
 
   try {
-    const [wishlistRaw, treesRaw, photosRaw, sitePhotoCountResult, sizes, users] = await Promise.all([
+    const [wishlistRaw, treesRaw, photosRaw, sitePhotoCountResult, sizes, eventsSummary, users] = await Promise.all([
       pageAll<WishlistRaw>((from, to) =>
         db().from('wishlist').select('first_name,last_name,email,country,created_at').order('id').range(from, to),
       ),
@@ -117,6 +154,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
       // Every photo row on the site, imported trees included: what the 1500 limit counts.
       db().from('photos').select('*', { count: 'exact', head: true }),
       readSizes(db()),
+      readEventsSummary(db()),
       listAllUsers(admin),
     ]);
 
@@ -145,6 +183,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
       photos,
       sitePhotoCount: sitePhotoCountResult.count ?? 0,
       sizes,
+      eventsSummary,
     };
     return { state: 'ok', snapshot };
   } catch (e) {
