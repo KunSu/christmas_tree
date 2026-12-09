@@ -99,7 +99,10 @@ test('the privacy page says what is kept, who sees it and how to delete it', asy
   await expect(text).toContainText('counts its own visits and clicks, using a random ID cookie');
   await expect(text).toContainText('holds no name, email address or IP address');
   await expect(text).toContainText("don’t sell it or share it with anyone else");
-  await expect(text).toContainText('keep that for 400 days');
+  await expect(text).toContainText('we keep these records for 400 days');
+  await expect(page.getByText('Last updated 9 December 2026.')).toBeVisible();
+  // Deleting an account leaves the site's own records of it, without name or email, for up to 400 days.
+  await expect(text).toContainText('are kept for up to 400 days after each one, without your name or email address');
   await expect(text).not.toContainText('There are no ads or trackers.');
 });
 

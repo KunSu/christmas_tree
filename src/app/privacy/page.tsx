@@ -12,7 +12,7 @@ export default function PrivacyPage() {
       <main className="space-y-8 font-light leading-relaxed text-white/75">
         <header>
           <GradientTitle className="text-4xl sm:text-5xl">Privacy</GradientTitle>
-          <p className="mt-3 text-sm text-white/50">MinionAI Christmas Tree. Last updated 6 December 2026.</p>
+          <p className="mt-3 text-sm text-white/50">MinionAI Christmas Tree. Last updated 9 December 2026.</p>
         </header>
 
         <section className="space-y-2">
@@ -31,8 +31,8 @@ export default function PrivacyPage() {
           </ul>
           <p>
             There are no ads and no third-party trackers. The site counts its own visits and clicks, using a random ID
-            cookie that holds no name, email address or IP address; we keep that for 400 days and don’t sell it or
-            share it with anyone else. The other cookies are the one that keeps you signed in, that random ID, and,
+            cookie that holds no name, email address or IP address; we keep these records for 400 days and don’t sell
+            them or share them with anyone else. The other cookies are the one that keeps you signed in, that random ID, and,
             when you open a tree that has a PIN, one that remembers that PIN on your device for 30 days so you don’t
             have to type it again.
           </p>
@@ -65,7 +65,8 @@ export default function PrivacyPage() {
             its photos and its lines are deleted for good. If you don’t want to wait, choose Delete permanently: the
             tree, its photos and its lines are then deleted right away, and nobody can bring them back. To have your account and all of its trees and photos deleted
             sooner, write to us at the support email shown on Google’s sign-in screen for this site, and we’ll delete all
-            of it.
+            of it. The site’s own records of what happened with your account, such as signing in or adding a photo,
+            are kept for up to 400 days after each one, without your name or email address.
           </p>
         </section>
 
