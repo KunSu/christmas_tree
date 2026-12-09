@@ -23,7 +23,12 @@ insert into christmas_tree.events (name, ts, source, is_test, is_bot) values
   ('page_view', now() - interval '2 days', 'browser', false, false),
   ('page_view', now() - interval '10 days', 'browser', false, false),
   ('page_view', now() - interval '1 hour', 'browser', true, false),
-  ('click_sign_in', now() - interval '3 days', 'browser', false, true);
+  ('click_sign_in', now() - interval '3 days', 'browser', false, true),
+  -- Only older than 7 days: counted 0, but its last time still shows.
+  ('wishlist_open', now() - interval '8 days', 'browser', false, false),
+  ('wishlist_open', now() - interval '20 days', 'browser', false, false),
+  ('wishlist_open', now() - interval '2 days', 'browser', true, false),
+  ('tree_restored', now() - interval '30 days', 'db', false, true);
 insert into christmas_tree.events_turned_away (day, reason, count) values
   ((now() at time zone 'America/Los_Angeles')::date, 'server_busy', 5),
   ((now() at time zone 'America/Los_Angeles')::date - 1, 'too_frequent', 2),
@@ -50,6 +55,11 @@ select tests.ok('last_at is the newest counted page_view, not the test one',
   (select (e ->> 'last_at')::timestamptz from jsonb_array_elements(:'summary'::jsonb -> 'by_name') e
     where e ->> 'name' = 'page_view')
   = :'admin_last_pv'::timestamptz);
+select tests.ok('an Event last seen 8 days ago: count 0, last_at its time (test and bot ones still left out)',
+  (select e ->> 'count_7d' = '0' and (e ->> 'last_at')::timestamptz = now() - interval '8 days'
+     from jsonb_array_elements(:'summary'::jsonb -> 'by_name') e where e ->> 'name' = 'wishlist_open')
+  and (select e -> 'last_at' = 'null'::jsonb
+     from jsonb_array_elements(:'summary'::jsonb -> 'by_name') e where e ->> 'name' = 'tree_restored'));
 
 select tests.ok('turned_away keeps only the last 30 days, 2 rows',
   jsonb_array_length(:'summary'::jsonb -> 'turned_away') = 2);

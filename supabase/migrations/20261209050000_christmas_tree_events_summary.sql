@@ -5,7 +5,9 @@
 -- service_role only (the Dashboard's server-side loader, never a browser).
 -- It answers, in one jsonb document:
 --   - `by_name`: all 19 Event names (even the ones with no rows yet), each
---     with its count in the last 7 days and the time of its last one. The
+--     with its count in the last 7 days and the time of its last one ever
+--     (within the 400 days kept), so a name quiet for a week still shows
+--     when it last arrived. The
 --     site owner's own testing and the automated tests' Events (is_test) and
 --     anything that looked like a bot (is_bot) are left out of both, so a
 --     name only shows "已接入" once a real visitor triggered it; whether an
@@ -34,12 +36,14 @@ as $$
           ('pin_result'), ('auth_result'), ('cron_run'), ('server_error'), ('tree_created'), ('photo_added'),
           ('tree_deleted'), ('tree_restored')
         ) as n(name)
-        left join (
-          select name, count(*) as count_7d, max(ts) as last_at
-            from christmas_tree.events
-           where ts >= now() - interval '7 days' and not is_test and not is_bot
-           group by name
-        ) c on c.name = n.name
+        -- Per name, so both read the (name, ts) index: the week's rows, and
+        -- the newest row walking back from the end.
+        cross join lateral (
+          select (select count(*) from christmas_tree.events e
+                   where e.name = n.name and e.ts >= now() - interval '7 days' and not e.is_test and not e.is_bot) as count_7d,
+                 (select max(e.ts) from christmas_tree.events e
+                   where e.name = n.name and not e.is_test and not e.is_bot) as last_at
+        ) c
     ),
     'turned_away', (
       select coalesce(jsonb_agg(jsonb_build_object('day', day, 'reason', reason, 'count', count) order by day, reason), '[]'::jsonb)
