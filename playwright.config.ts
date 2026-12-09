@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { DASHBOARD_SERVER_ENV } from './e2e/support/dashboard';
+import { EVENTS_SERVER_ENV } from './e2e/support/events';
 import { TEST_SERVER_HOSTS_ENV } from './e2e/support/hosts';
 import { NEW_BASE_URL } from './e2e/support/urls';
 
@@ -56,8 +57,9 @@ export default defineConfig({
   webServer: {
     command: 'node scripts/start-e2e.mjs',
     // Made-up domains for the routing tests (they replace any real ones in
-    // .env.local) and the Dashboard allowlist naming only its test account.
-    env: { ...TEST_SERVER_HOSTS_ENV, ...DASHBOARD_SERVER_ENV },
+    // .env.local), the Dashboard allowlist naming only its test account, and
+    // Events recorded as in Production, into the test-only capture only.
+    env: { ...TEST_SERVER_HOSTS_ENV, ...DASHBOARD_SERVER_ENV, ...EVENTS_SERVER_ENV },
     url: `${NEW_BASE_URL}/privacy`,
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,
