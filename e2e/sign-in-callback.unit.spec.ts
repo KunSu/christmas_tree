@@ -58,7 +58,7 @@ const session = () =>
 
 function recorder() {
   const records: SignInRecord[] = [];
-  return { records, record: async (...args: SignInRecord) => void records.push(args) };
+  return { records, record: (...args: SignInRecord) => void records.push(args) };
 }
 
 test('a successful sign-in records ok with the new session\'s user id and goes on to /start', async () => {
@@ -111,20 +111,21 @@ test('a made-up Visitor ID cookie is not passed on', async () => {
   expect(records[0][2]).toEqual({ visitorId: null, userId: null });
 });
 
-test('the redirect waits for the one write', async () => {
-  const order: string[] = [];
-  const done = signInCallback(
+test('the redirect does not wait for the write: it is handed off once (to after() in the route)', async () => {
+  const handedOff: SignInRecord[] = [];
+  const to = await signInCallback(
     { origin: ORIGIN, code: 'c', visitorCookie: VID },
     {
       exchange: async () => ({ ok: true, userId: USER }),
-      record: async () => {
-        await new Promise((r) => setTimeout(r, 20));
-        order.push('recorded');
+      // A write that never finishes: awaiting it would hang this test.
+      record: (...args) => {
+        handedOff.push(args);
+        return new Promise<void>(() => {});
       },
     },
-  ).then(() => order.push('redirect'));
-  await done;
-  expect(order).toEqual(['recorded', 'redirect']);
+  );
+  expect(to).toBe(`${ORIGIN}/start`);
+  expect(handedOff).toEqual([['auth_result', { result: 'ok' }, { visitorId: VID, userId: USER }]]);
 });
 
 test('an exchange that throws is recorded as failed and still throws, as before', async () => {

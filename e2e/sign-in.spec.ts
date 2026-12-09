@@ -6,7 +6,8 @@ import { capturedEvents, capturedWrites } from './support/events';
 
 /**
  * The sign-in callback over HTTP: each result is recorded once, on the
- * server, with the browser's Visitor ID, and the redirect is as before. The
+ * server, with the browser's Visitor ID, right after the redirect is sent
+ * (Next's after()), and the redirect is as before. The
  * test server captures the write instead of sending it
  * (e2e/fixtures/events.ts). A successful Google round trip cannot be driven
  * from a test (Supabase gives a PKCE code only after Google or an e-mail), so
@@ -33,6 +34,13 @@ async function verifierCookies(origin: string) {
   return [...jar].map(([name, value]) => `${name}=${value}`);
 }
 
+/** Exactly one write arrives for this Visitor ID, and no second one follows it. */
+async function expectOneWriteSoon(vid: string) {
+  await expect.poll(async () => (await capturedWrites(vid)).length, { timeout: 10_000 }).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(await capturedWrites(vid)).toHaveLength(1);
+}
+
 const authResults = async (vid: string) => (await capturedEvents(vid)).filter((e) => e.name === 'auth_result');
 
 test('a code Supabase refuses is recorded once as a failed sign-in and goes back to the landing page', async ({ request, baseURL }) => {
@@ -44,8 +52,8 @@ test('a code Supabase refuses is recorded once as a failed sign-in and goes back
   expect(res.status()).toBe(307);
   expect(res.headers().location).toBe(`${baseURL}/?signin=failed`);
 
-  // The write is awaited before the redirect: it is there already.
-  expect(await capturedWrites(vid)).toHaveLength(1);
+  // The write runs after the redirect is out (Next's after()): wait for it, then make sure it stays one.
+  await expectOneWriteSoon(vid);
   const results = await authResults(vid);
   expect(results).toHaveLength(1);
   expect(results[0]).toMatchObject({
@@ -60,6 +68,7 @@ test('a sign-in cancelled at Google (no code) is recorded once as failed', async
   const vid = randomUUID();
   const res = await request.get('/auth/callback?error=access_denied', { headers: { cookie: `vid=${vid}` }, maxRedirects: 0 });
   expect(res.headers().location).toBe(`${baseURL}/?signin=failed`);
+  await expectOneWriteSoon(vid);
   const results = await authResults(vid);
   expect(results).toHaveLength(1);
   expect(results[0]).toMatchObject({ props: { result: 'failed' }, context: { visitor_id: vid, user_id: null } });
