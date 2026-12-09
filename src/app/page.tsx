@@ -8,6 +8,7 @@ import GoogleSignInButton from '../components/landing/GoogleSignInButton';
 import PageLoader from '../components/landing/PageLoader';
 import WishlistDialog from '../components/landing/WishlistDialog';
 import OwnerPage from '../components/owner/OwnerPage';
+import PageView from '../events/PageView';
 import TreeView from '../components/TreeView';
 import { createClient } from '../lib/supabase/server';
 import { currentOrigin } from '../owner/load';
@@ -78,6 +79,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
   return (
     <PageLoader hasTree={Boolean(tree)}>
     <OwnerPage>
+      <PageView page="landing" signedIn={signedIn} />
       {/* First screen: the sentence, the button and the real tree. */}
       <section className="mx-auto grid min-h-[100svh] max-w-[1280px] grid-cols-1 content-start px-6 pt-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[1fr_auto_1fr] lg:content-stretch lg:gap-x-6 lg:pt-0">
         <GradientTitle className="text-center text-[42px] leading-tight sm:text-6xl lg:col-start-1 lg:row-start-1 lg:self-end lg:text-left">

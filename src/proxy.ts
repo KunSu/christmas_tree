@@ -1,14 +1,31 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { dashboardOwnerIds, mayOpenDashboard } from './dashboard/access';
 import { DASHBOARD_OPEN_HEADER } from './dashboard/route';
+import { eventsMode } from './events/mode';
+import { VISITOR_COOKIE, newVisitorCookie } from './events/visitorId';
 import { updateSession, type Respond } from './lib/supabase/proxy';
 import { MAIN_ORIGIN, hostOf, legacyHosts, legacyRedirectTarget, treeHosts } from './routing/hosts';
 
 /** Pages that need a signed-in owner. Sign-in happens only on the main domain. */
 const SIGNED_IN_PATHS = /^\/(start|trees|auth)(\/|$)/;
 
-/** Requests that never touch the session: build assets, static files, the cron endpoint. */
-const NO_SESSION_PATHS = /^\/(_next\/|assets\/|api\/cron\/|favicon\.ico$)/;
+/** Requests that never touch the session: build assets, static files, the cron endpoint, the Events endpoint (it reads the session itself). */
+const NO_SESSION_PATHS = /^\/(_next\/|assets\/|api\/cron\/|api\/sync$|favicon\.ico$)/;
+
+/** Answers that are not a page, so never get the Visitor ID cookie: build assets, files, every API route. */
+const NOT_A_PAGE = /^\/(_next\/|assets\/|api\/|[^/]+\.(ico|svg|png|txt|xml|webmanifest)$)/i;
+
+/**
+ * Gives a browser its Visitor ID (src/events/visitorId.ts) on a page answer,
+ * in Production only, when it has no valid one. Each domain sets its own
+ * (no Domain attribute), so a Dedicated domain's id is not the main one's.
+ */
+function withVisitorId(request: NextRequest, response: NextResponse): NextResponse {
+  if (NOT_A_PAGE.test(request.nextUrl.pathname)) return response;
+  const cookie = newVisitorCookie(eventsMode(), request.cookies.get(VISITOR_COOKIE)?.value);
+  if (cookie) response.cookies.set(cookie);
+  return response;
+}
 
 /**
  * The owner-only Dashboard. No page answers /dashboard itself: its pages live
@@ -70,10 +87,10 @@ export async function proxy(request: NextRequest) {
     if (pathname === '/') {
       const url = request.nextUrl.clone();
       url.pathname = `/t/${slug}`;
-      return NextResponse.rewrite(url, { request });
+      return withVisitorId(request, NextResponse.rewrite(url, { request }));
     }
     if (SIGNED_IN_PATHS.test(pathname)) return NextResponse.redirect(`${MAIN_ORIGIN}${pathname}${search}`);
-    return carryOn(request);
+    return withVisitorId(request, carryOn(request));
   }
 
   if (NO_SESSION_PATHS.test(pathname)) return carryOn(request);
@@ -81,10 +98,13 @@ export async function proxy(request: NextRequest) {
   if (DASHBOARD_ADDRESS.test(pathname)) {
     // An empty allowlist lets nobody in; the user id comes from getClaims.
     const ownerIds = dashboardOwnerIds();
-    return updateSession(request, (userId) =>
-      mayOpenDashboard({ userId, ownerIds, onTreeHost: false }) ? openDashboard : carryOn,
+    return withVisitorId(
+      request,
+      await updateSession(request, (userId) =>
+        mayOpenDashboard({ userId, ownerIds, onTreeHost: false }) ? openDashboard : carryOn,
+      ),
     );
   }
 
-  return updateSession(request);
+  return withVisitorId(request, await updateSession(request));
 }
