@@ -32,21 +32,23 @@ insert into christmas_tree.events_turned_away (day, reason, count) values
 insert into christmas_tree.events_rate (key, window_start, count) values
   ('*', date_trunc('minute', now()) - interval '10 minutes', 9),
   ('*', date_trunc('minute', now()) - interval '1 minute', 7),
-  ('*', date_trunc('minute', now()), 8);
+  ('*', date_trunc('minute', now()), 8),
+  ('*day', date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles', 11),
+  ('*day', (date_trunc('day', now() at time zone 'America/Los_Angeles') - interval '3 days') at time zone 'America/Los_Angeles', 12);
 
 :as_service
 insert into tests.answer select christmas_tree.purge_old_events();
 :as_admin
 select tests.ok('service_role runs it and gets the counts',
-  (select a from tests.answer) = '{"events": 3, "turned_away": 1, "rate": 1}',
+  (select a from tests.answer) = '{"events": 3, "turned_away": 1, "rate": 2}',
   (select a::text from tests.answer));
 select tests.ok('Events older than 400 days are gone, the rest are kept',
   (select count(*) from christmas_tree.events where props->>'t' = 'old') = 0
   and (select count(*) from christmas_tree.events where props->>'t' = 'kept') = 3);
 select tests.ok('turned-away days older than 400 days are gone, day 400 and later are kept',
   (select array_agg(count order by count) from christmas_tree.events_turned_away) = array[4, 5, 6]::bigint[]);
-select tests.ok('rate windows still counted are kept',
-  (select array_agg(count order by count) from christmas_tree.events_rate) = array[7, 8]);
+select tests.ok('rate windows still counted are kept, and the daily counter of the last 2 days',
+  (select array_agg(count order by count) from christmas_tree.events_rate) = array[7, 8, 11]);
 
 -- A second run in the same day finds nothing more.
 :as_service

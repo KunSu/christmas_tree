@@ -194,15 +194,17 @@ select tests.ok('a tests'' Owner''s account Event is still tagged test, from the
   tests.names(:'t1_id') = array['tree_created', 'photo_added', 'tree_deleted:soft', 'tree_restored', 'tree_deleted:account']
   and (select bool_and(is_test and user_id = :user_t) from tests.db_events(:'t1_id')));
 
--- Not through log_event and not counted by the limits: a full minute changes nothing.
-insert into christmas_tree.events_rate (key, window_start, count) values ('*', date_trunc('minute', now()), 5000);
+-- Not through log_event and not counted by the limits: a full minute and a full day change nothing.
+insert into christmas_tree.events_rate (key, window_start, count) values
+  ('*', date_trunc('minute', now()), 5000),
+  ('*day', date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles', 200000);
 :as_a
 select tests.lives('A creates a tree while the site-wide limit is full', $$select christmas_tree.create_tree('Busy')$$);
 :as_admin
 select id as busy_id from christmas_tree.trees where name = 'Busy' and owner_id = :user_a \gset
 select tests.ok('tree_created is written anyway', tests.names(:'busy_id') = array['tree_created']);
 select tests.ok('and the limits did not count it or turn anything away',
-  (select count(*) = 1 and sum(count) = 5000 from christmas_tree.events_rate)
+  (select count(*) = 2 and sum(count) = 205000 from christmas_tree.events_rate)
   and not exists (select 1 from christmas_tree.events_turned_away));
 
 -- Every database Event carries only the contract's columns.

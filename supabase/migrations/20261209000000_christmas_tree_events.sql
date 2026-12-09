@@ -4,8 +4,10 @@
 -- limits refused (per Los Angeles day and per reason), `events_rate` counts
 -- Events per fixed one-minute window (key: a Visitor ID, or '*' for the whole
 -- site; rows a few minutes old are deleted as it goes, and nothing in it links
--- a visitor to a Tree). RLS is on with no policy and no role has a grant on
--- any of the three, so the Data API cannot read or write them.
+-- a visitor to a Tree) and per Los Angeles day for the whole site (key '*day',
+-- window_start the day's start; deleted after 2 days). RLS is on with no
+-- policy and no role has a grant on any of the three, so the Data API cannot
+-- read or write them.
 --
 -- `log_event(p_events, p_context)` is the one way in, callable by
 -- service_role only (the site's endpoint, the sign-in callback, the cron
@@ -14,11 +16,13 @@
 -- match (the Event itself is kept). Browser names are accepted only with
 -- source 'browser', server names only with 'server'; the 4 names the database
 -- triggers write never go through it. Per call, the whole batch (at most 50
--- items) is in or out: first the site-wide limit (5 000 Events a minute,
--- every source) answers `server_busy`, then the per-visitor one (120 a
--- minute, browser Events with a Visitor ID only) answers `too_frequent`,
--- each with `retry_after`, the seconds to the end of the minute. The
--- `accepted` count does not depend on whether a slug names a Tree.
+-- items) is in or out: first the site-wide limits (5 000 Events a minute and
+-- 200 000 a Los Angeles day, every source) answer `server_busy`, then the
+-- per-visitor one (120 a minute, browser Events with a Visitor ID only)
+-- answers `too_frequent`, each with `retry_after`: the seconds to the end of
+-- the minute, or for the daily cap to the next Los Angeles midnight, at most
+-- an hour. The Events the database triggers write are outside every limit.
+-- The `accepted` count does not depend on whether a slug names a Tree.
 --
 -- Two extension points, replaced by later migrations with the same
 -- signature instead of editing log_event: `_event_tree_fields` turns a
@@ -65,7 +69,7 @@ create table christmas_tree.events_turned_away (
 );
 
 create table christmas_tree.events_rate (
-  key          text not null,  -- a Visitor ID, or '*' for the whole site
+  key          text not null,  -- a Visitor ID, '*' for the whole site, '*day' for the whole site's day
   window_start timestamptz not null,
   count        integer not null,
   primary key (key, window_start)
@@ -127,6 +131,11 @@ declare
   v_internal boolean := coalesce(p_context->'is_internal' = 'true'::jsonb, false);
   v_test     boolean := coalesce(p_context->'is_test' = 'true'::jsonb, false);
   v_window   timestamptz := date_trunc('minute', now());
+  -- Today in Los Angeles: when it began and when it ends.
+  v_day      timestamptz := date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles';
+  v_next_day timestamptz := (date_trunc('day', now() at time zone 'America/Los_Angeles') + interval '1 day')
+                              at time zone 'America/Los_Angeles';
+  v_retry_at timestamptz;
   v_n        integer;
   v_fresh    boolean;
   v_reason   text;
@@ -160,9 +169,10 @@ begin
     return jsonb_build_object('ok', true, 'accepted', 0);
   end if;
 
-  -- Limits: fixed one-minute windows, the whole batch in or out. The
-  -- conditional upsert counts and checks in one step, so concurrent calls
-  -- cannot all pass the same count.
+  -- Limits: fixed one-minute windows plus one Los Angeles day, the whole
+  -- batch in or out. Each conditional upsert counts and checks in one step,
+  -- so concurrent calls cannot all pass the same count; a batch turned away
+  -- by a later check gives back what the earlier ones counted.
   insert into christmas_tree.events_rate as r (key, window_start, count)
   values ('*', v_window, v_n)
   on conflict (key, window_start) do update set count = r.count + excluded.count
@@ -170,18 +180,31 @@ begin
   returning r.xmax = 0 into v_fresh;
   if not found then
     v_reason := 'server_busy';
+    v_retry_at := v_window + interval '1 minute';
   else
-    if v_fresh then  -- first call of the minute: drop old windows
-      delete from christmas_tree.events_rate where window_start < v_window - interval '2 minutes';
+    if v_fresh then  -- first call of the minute: drop old windows, and daily counters after 2 days
+      delete from christmas_tree.events_rate
+       where (key <> '*day' and window_start < v_window - interval '2 minutes')
+          or (key = '*day' and window_start < now() - interval '2 days');
     end if;
-    if v_source = 'browser' and v_visitor is not null then
+    insert into christmas_tree.events_rate as r (key, window_start, count)
+    values ('*day', v_day, v_n)
+    on conflict (key, window_start) do update set count = r.count + excluded.count
+      where r.count + excluded.count <= 200000;
+    if not found then
+      v_reason := 'server_busy';
+      v_retry_at := least(v_next_day, now() + interval '1 hour');
+      update christmas_tree.events_rate set count = count - v_n where key = '*' and window_start = v_window;
+    elsif v_source = 'browser' and v_visitor is not null then
       insert into christmas_tree.events_rate as r (key, window_start, count)
       values (v_visitor::text, v_window, v_n)
       on conflict (key, window_start) do update set count = r.count + excluded.count
         where r.count + excluded.count <= 120;
       if not found then
         v_reason := 'too_frequent';
-        update christmas_tree.events_rate set count = count - v_n where key = '*' and window_start = v_window;
+        v_retry_at := v_window + interval '1 minute';
+        update christmas_tree.events_rate set count = count - v_n
+         where (key = '*' and window_start = v_window) or (key = '*day' and window_start = v_day);
       end if;
     end if;
   end if;
@@ -191,7 +214,7 @@ begin
     values ((now() at time zone 'America/Los_Angeles')::date, v_reason, v_n)
     on conflict (day, reason) do update set count = t.count + excluded.count;
     return jsonb_build_object('ok', false, 'reason', v_reason,
-      'retry_after', greatest(1, ceil(extract(epoch from v_window + interval '1 minute' - now())))::integer);
+      'retry_after', greatest(1, ceil(extract(epoch from v_retry_at - now())))::integer);
   end if;
 
   for v_item in

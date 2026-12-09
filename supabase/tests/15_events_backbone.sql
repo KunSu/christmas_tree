@@ -286,6 +286,63 @@ select tests.ok('the too_frequent Events are counted for today',
     where day = (now() at time zone 'America/Los_Angeles')::date and reason = 'too_frequent') = 3
   and not exists (select 1 from christmas_tree.events_turned_away where reason = 'server_busy'));
 
+-- Site-wide daily cap: 200 000 Events a Los Angeles day, every source, checked
+-- with the per-minute limit; its counter is the row '*day' at the day's start.
+select tests.clean();
+create function tests.la_day_start() returns timestamptz language sql as $$
+  select date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles'
+$$;
+create function tests.rate_of(k text) returns integer language sql security definer set search_path = '' as $$
+  select count from christmas_tree.events_rate where key = k
+    and window_start = case when k = '*day' then tests.la_day_start() else date_trunc('minute', now()) end
+$$;
+grant execute on all functions in schema tests to service_role;
+insert into christmas_tree.events_rate (key, window_start, count) values ('*day', tests.la_day_start(), 199990);
+:as_service
+select tests.ok('a batch that would pass 200 000 today is turned away as server_busy until the next Los Angeles midnight, at most an hour',
+  christmas_tree.log_event(tests.batch(11), tests.ctx('browser')) = jsonb_build_object('ok', false, 'reason', 'server_busy',
+    'retry_after', greatest(1, least(3600, ceil(extract(epoch from
+      (date_trunc('day', now() at time zone 'America/Los_Angeles') + interval '1 day') at time zone 'America/Los_Angeles' - now()))))::int));
+select tests.ok('a server Event at the daily cap is turned away too',
+  christmas_tree.log_event('[{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"},{"name":"cron_run"}]',
+    tests.ctx('server', null, null))->>'reason' = 'server_busy');
+:as_admin
+select tests.ok('a batch turned away by the daily cap gives its room back to this minute',
+  tests.rate_of('*') = 0 and tests.rate_of('*day') = 199990, tests.rate_of('*') || ' ' || tests.rate_of('*day'));
+:as_service
+select tests.ok('a batch that reaches exactly 200 000 today goes in',
+  christmas_tree.log_event(tests.batch(10), tests.ctx('browser')) = '{"ok": true, "accepted": 10}');
+:as_admin
+select tests.ok('the daily cap''s Events are counted as server_busy for today',
+  (select count from christmas_tree.events_turned_away
+    where day = (now() at time zone 'America/Los_Angeles')::date and reason = 'server_busy') = 22
+  and tests.rate_of('*day') = 200000);
+
+select tests.clean();
+insert into christmas_tree.events_rate (key, window_start, count) values
+  ('*day', tests.la_day_start(), 100),
+  ('66666666-0000-4000-a000-000000000006', date_trunc('minute', now()), 119);
+:as_service
+select christmas_tree.log_event(tests.batch(2), tests.ctx('browser', '66666666-0000-4000-a000-000000000006'));
+:as_admin
+select tests.ok('a too_frequent batch gives its room back to the minute and the day',
+  tests.rate_of('*') = 0 and tests.rate_of('*day') = 100, tests.rate_of('*') || ' ' || tests.rate_of('*day'));
+
+-- The daily counter outlives the minute windows' pruning; it goes after 2 days.
+select tests.clean();
+insert into christmas_tree.events_rate (key, window_start, count) values
+  ('*day', tests.la_day_start(), 500),
+  ('*day', tests.la_day_start() - interval '1 day', 900),
+  ('*day', tests.la_day_start() - interval '3 days', 700),
+  ('*', date_trunc('minute', now()) - interval '10 minutes', 7);
+:as_service
+select tests.ok('the first call of a minute goes in', christmas_tree.log_event(tests.batch(1), tests.ctx('browser')) = '{"ok": true, "accepted": 1}');
+:as_admin
+select tests.ok('pruning keeps today''s and yesterday''s daily counters and drops older ones and old minutes',
+  (select array_agg(key || ':' || count order by window_start) from christmas_tree.events_rate where key in ('*', '*day'))
+  = array['*day:900', '*day:501', '*:1'],
+  (select array_agg(key || ':' || count order by window_start) from christmas_tree.events_rate where key in ('*', '*day'))::text);
+
 select tests.clean();
 insert into christmas_tree.events_rate (key, window_start, count) values
   ('66666666-0000-4000-a000-000000000006', date_trunc('minute', now()), 120),
@@ -300,7 +357,7 @@ select tests.ok('an empty batch is answered ok with nothing',
   christmas_tree.log_event('[]', tests.ctx('browser')) = '{"ok": true, "accepted": 0}');
 :as_admin
 select tests.ok('the first call of a minute drops the old windows',
-  not exists (select 1 from christmas_tree.events_rate where window_start < date_trunc('minute', now())));
+  not exists (select 1 from christmas_tree.events_rate where key <> '*day' and window_start < date_trunc('minute', now())));
 
 -- is_new_user: computed by the database, never taken from the caller.
 select tests.clean();
