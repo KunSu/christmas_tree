@@ -10,7 +10,7 @@
  * the UI does no arithmetic of its own beyond formatting.
  */
 
-import type { MetricKey } from './catalog';
+import type { EventKey, MetricKey } from './catalog';
 
 // ---------------------------------------------------------------- snapshot
 
@@ -53,6 +53,28 @@ export type SizesReading =
   | { state: 'missing' }
   | { state: 'error' };
 
+/** One Event name's reading from `christmas_tree.events_summary()`. */
+export interface EventSummaryRow {
+  name: string;
+  /** Real (not is_test, not is_bot) Events in the last 7 days. */
+  count7d: number;
+  /** ISO timestamp of the newest real Event of this name, or null when there is none. */
+  lastAt: string | null;
+}
+
+export interface TurnedAwayRow {
+  /** LA calendar day, YYYY-MM-DD. */
+  day: string;
+  reason: 'server_busy' | 'too_frequent';
+  count: number;
+}
+
+export type EventsSummaryReading =
+  | { state: 'ok'; byName: EventSummaryRow[]; turnedAway: TurnedAwayRow[]; eventsBytes: number }
+  /** The summary function does not exist yet: the migration is not applied. */
+  | { state: 'missing' }
+  | { state: 'error' };
+
 export interface DashboardSnapshot {
   wishlist: WishlistRow[];
   users: UserRow[];
@@ -61,6 +83,7 @@ export interface DashboardSnapshot {
   /** Every photo row on the site, imported trees included: what the 1500 limit counts. */
   sitePhotoCount: number;
   sizes: SizesReading;
+  eventsSummary: EventsSummaryReading;
 }
 
 export type LoadResult =
@@ -133,6 +156,30 @@ export interface CapacityItem {
   unreadableReason?: string;
 }
 
+/** The "记录接入" screen's row for one Event name: catalog text plus live counts. */
+export interface EventStatusRow {
+  key: EventKey;
+  label: string;
+  side: string;
+  /** Real Events in the last 7 days. */
+  count7d: number;
+  /** ISO timestamp, or null when none arrived yet. */
+  lastAt: string | null;
+  /** count7d > 0. */
+  arriving: boolean;
+}
+
+export interface EventsView {
+  /** All 19 Event names, in the catalog's order. */
+  perName: EventStatusRow[];
+  /** Last 30 LA days, oldest first. */
+  turnedAway: TurnedAwayRow[];
+  /** The Events table's size; null when the summary function is missing or failed to read. */
+  eventsBytes: number | null;
+  /** Set when eventsBytes is null: "迁移未应用" or "读取失败". */
+  unreadableReason?: string;
+}
+
 export interface FunnelCohort {
   /** Sign-up LA day. */
   day: string;
@@ -198,4 +245,7 @@ export interface DashboardView {
     /** Median hours from that tree's creation to its first photo. */
     medianHoursToFirstPhoto: number | null;
   };
+
+  /** Not affected by the window: always the last 7 (by_name) and 30 (turned_away) days. */
+  events: EventsView;
 }

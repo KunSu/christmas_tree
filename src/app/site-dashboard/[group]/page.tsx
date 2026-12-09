@@ -40,11 +40,11 @@ export default async function DashboardGroupPage({
   const windowLabel = WINDOW_LABEL[window];
   const lead = LEADS[group.key];
 
-  // These two screens come from the catalog alone.
-  if (group.key === 'events' || group.key === 'definitions') {
+  // This screen comes from the catalog alone, with no data to read.
+  if (group.key === 'definitions') {
     return (
       <Screen group={group} window={window} days={null} lead={lead}>
-        {group.key === 'events' ? <Events query={query} /> : <Definitions query={query} />}
+        <Definitions query={query} />
       </Screen>
     );
   }
@@ -65,6 +65,7 @@ export default async function DashboardGroupPage({
       {group.key === 'funnel' ? <Funnel {...props} /> : null}
       {group.key === 'health' ? <Health {...props} /> : null}
       {group.key === 'growth' ? <Growth {...props} /> : null}
+      {group.key === 'events' ? <Events view={view} query={query} /> : null}
       {group.key === 'landing' || group.key === 'demo' ? <PendingGroup group={group.key} {...props} /> : null}
     </Screen>
   );

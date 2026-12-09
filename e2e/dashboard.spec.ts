@@ -1,7 +1,15 @@
 import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
 import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
-import { WISHLIST_NEWEST, WISHLIST_OLDEST, WISHLIST_COUNT } from './fixtures/dashboard';
+import { fmtBytes } from '../src/components/dashboard/format';
+import {
+  EVENTS_ARRIVING_NAME,
+  EVENTS_BYTES,
+  EVENTS_PENDING_NAME,
+  WISHLIST_NEWEST,
+  WISHLIST_OLDEST,
+  WISHLIST_COUNT,
+} from './fixtures/dashboard';
 import { createTestOwner, deleteTestOwner } from './support/auth';
 import {
   assertFixtureServer,
@@ -211,6 +219,27 @@ test.describe('the allowlisted account', () => {
     await expect(page.getByRole('link', { name: /导出|下载|复制|export|download|copy|csv/i })).toHaveCount(0);
     // Hydration problems surface as console errors once the page is interactive.
     await page.getByRole('button', { name: '切换主题' }).click();
+    expect(problems).toEqual([]);
+  });
+
+  test('记录接入 shows an arriving Event, a pending one, the turned-away counts and the Events table size', async ({ page }) => {
+    const problems = watchForErrors(page);
+    await openDashboard(page, '/dashboard/events');
+
+    const arrivingRow = page.locator(`#event-${EVENTS_ARRIVING_NAME}`);
+    await expect(arrivingRow.getByText('已接入', { exact: true })).toBeVisible();
+    await expect(arrivingRow.getByText('—', { exact: true })).toHaveCount(0);
+
+    const pendingRow = page.locator(`#event-${EVENTS_PENDING_NAME}`);
+    await expect(pendingRow.getByText('待接入', { exact: true })).toBeVisible();
+    await expect(pendingRow.getByText('—', { exact: true })).toBeVisible();
+
+    await expect(page.getByText('站点繁忙')).toBeVisible();
+    await expect(page.getByText('这个浏览器太频繁')).toBeVisible();
+    await expect(page.getByRole('cell', { name: '7', exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: '3', exact: true })).toBeVisible();
+
+    await expect(page.getByText(fmtBytes(EVENTS_BYTES), { exact: true })).toBeVisible();
     expect(problems).toEqual([]);
   });
 });

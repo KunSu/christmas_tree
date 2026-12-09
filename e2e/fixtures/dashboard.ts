@@ -106,6 +106,39 @@ export const SIZES = {
   storage_bytes: Math.round(1024 ** 3 * 0.82),
 };
 
+// --------------------------------------------------------- events summary
+
+/** The 19 names `christmas_tree.events_summary()` always answers, even with no rows. */
+const ALL_EVENT_NAMES = [
+  'page_view', 'click_sign_in', 'click_open_demo', 'click_make_own', 'wishlist_open',
+  'wishlist_result', 'photo_upload', 'copy_link', 'scene_start', 'scene_load', 'tree_view',
+  'pin_result', 'auth_result', 'cron_run', 'server_error', 'tree_created', 'photo_added',
+  'tree_deleted', 'tree_restored',
+] as const;
+
+/** 已接入 in the fixture; every other name has no rows (待接入). */
+export const EVENTS_ARRIVING_NAME = 'page_view';
+export const EVENTS_ARRIVING_LAST_AT = new Date(Date.now() - HOUR).toISOString();
+export const EVENTS_PENDING_NAME = 'click_sign_in';
+
+export const EVENTS_TURNED_AWAY = [
+  { day: new Date(Date.now()).toISOString().slice(0, 10), reason: 'server_busy', count: 7 },
+  { day: new Date(Date.now() - DAY).toISOString().slice(0, 10), reason: 'too_frequent', count: 3 },
+];
+
+/** 2.2 MB: readable at a glance on the capacity row. */
+export const EVENTS_BYTES = 2_306_867;
+
+export const EVENTS_SUMMARY = {
+  by_name: ALL_EVENT_NAMES.map((name) => ({
+    name,
+    count_7d: name === EVENTS_ARRIVING_NAME ? 42 : 0,
+    last_at: name === EVENTS_ARRIVING_NAME ? EVENTS_ARRIVING_LAST_AT : null,
+  })),
+  turned_away: EVENTS_TURNED_AWAY,
+  events_bytes: EVENTS_BYTES,
+};
+
 // ------------------------------------------------------------------ users
 
 export interface DashboardFixtureUser {
@@ -215,6 +248,12 @@ export function answerDashboardRequest(url: URL, init: { method?: string } | und
     return jsonResponse([SIZES]);
   }
 
+  // A scalar jsonb function, unlike dashboard_sizes (`returns table`): PostgREST
+  // answers the document itself, not a row array.
+  if (url.pathname === '/rest/v1/rpc/events_summary' && method === 'POST') {
+    return jsonResponse(EVENTS_SUMMARY);
+  }
+
   if (url.pathname === '/auth/v1/admin/users' && method === 'GET') {
     const page = Number(url.searchParams.get('page') ?? '1');
     const perPage = Math.min(Number(url.searchParams.get('per_page') ?? String(USERS.length)), FIXTURE_MAX_USERS_PER_PAGE);
@@ -235,6 +274,7 @@ export function isDashboardRead(url: URL, method: string | undefined): boolean {
   const m = (method ?? 'GET').toUpperCase();
   if (/^\/rest\/v1\/(wishlist|trees|photos)$/.test(url.pathname)) return m === 'GET' || m === 'HEAD';
   if (url.pathname === '/rest/v1/rpc/dashboard_sizes') return true;
+  if (url.pathname === '/rest/v1/rpc/events_summary') return true;
   if (url.pathname === '/auth/v1/admin/users') return m === 'GET';
   return false;
 }

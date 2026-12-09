@@ -1,4 +1,5 @@
 import { COUNTRIES } from '../lib/countries';
+import { EVENTS } from './catalog';
 import type {
   AttentionItem,
   CapacityItem,
@@ -7,6 +8,7 @@ import type {
   DashboardSnapshot,
   DashboardView,
   DayCount,
+  EventsView,
   FunnelCohort,
   PhotoRow,
   Status,
@@ -330,6 +332,29 @@ function capacityWhat(item: CapacityItem): string {
     : `${item.label}已用到上限的 80% 以上，再涨就会挡住用户。`;
 }
 
+// ---------------------------------------------------------------------- events
+
+/**
+ * The "记录接入" screen's data: every catalog Event name with its live count
+ * (0 and no last_at when the name has no real Events yet, or when the
+ * summary function is missing or failed), the turned-away counts, and the
+ * Events table's size. Not affected by the window: the summary function's
+ * own fixed 7- and 30-day lookbacks are what the screen shows.
+ */
+function eventsOf(snapshot: DashboardSnapshot): EventsView {
+  const reading = snapshot.eventsSummary;
+  const byName = new Map(reading.state === 'ok' ? reading.byName.map((r) => [r.name, r] as const) : []);
+  const perName = EVENTS.map((e) => {
+    const row = byName.get(e.key);
+    const count7d = row?.count7d ?? 0;
+    return { key: e.key, label: e.label, side: e.side, count7d, lastAt: row?.lastAt ?? null, arriving: count7d > 0 };
+  });
+  const turnedAway = reading.state === 'ok' ? reading.turnedAway : [];
+  const eventsBytes = reading.state === 'ok' ? reading.eventsBytes : null;
+  const unreadableReason = reading.state === 'missing' ? '迁移未应用' : reading.state === 'error' ? '读取失败' : undefined;
+  return { perName, turnedAway, eventsBytes, unreadableReason };
+}
+
 // ---------------------------------------------------------------- view
 
 const STATUS_RANK: Record<Status, number> = { none: 0, warn: 1, alert: 2 };
@@ -389,5 +414,6 @@ export function computeView(
       ceilings,
     },
     funnel: funnelOf(counted, today, inWindow),
+    events: eventsOf(snapshot),
   };
 }
