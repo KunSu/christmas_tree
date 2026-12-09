@@ -1,0 +1,5 @@
+-- Migrations not yet applied to the live project, run inside the test file's
+-- transaction and rolled back with it. Include it right after `_helpers.psql`.
+-- Each ticket appends its own migration here, in order; once a migration is
+-- applied to the live project, its line is removed.
+\ir ../migrations/20261209000000_christmas_tree_events.sql
