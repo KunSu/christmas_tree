@@ -8,6 +8,7 @@ import GoogleSignInButton from '../components/landing/GoogleSignInButton';
 import PageLoader from '../components/landing/PageLoader';
 import WishlistDialog from '../components/landing/WishlistDialog';
 import OwnerPage from '../components/owner/OwnerPage';
+import OpenDemoLink from '../events/OpenDemoLink';
 import PageView from '../events/PageView';
 import TreeView from '../components/TreeView';
 import { createClient } from '../lib/supabase/server';
@@ -57,14 +58,14 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
   const photos = tree ? inHangingOrder(tree.photos) : [];
 
   // The failure note shows once, under the first button.
-  const cta = (showFailure: boolean) => (
+  const cta = (showFailure: boolean, placement: 'hero' | 'footer') => (
     <div className="flex flex-col items-center gap-3 lg:items-start">
       {signedIn ? (
         <Link href="/start" className={`${GLASS_PILL} inline-flex h-12 items-center px-7 text-base`}>
           Go to your trees
         </Link>
       ) : (
-        <GoogleSignInButton />
+        <GoogleSignInButton placement={placement} />
       )}
       {showFailure && signin === 'failed' && !signedIn && <p className="text-sm font-light text-[#ffb4a8]">{COPY.failed}</p>}
       <p className="text-xs font-light text-white/50">
@@ -95,7 +96,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <div className="pb-10 text-center lg:col-start-1 lg:row-start-2 lg:pb-0 lg:text-left">
           <h2 className="mt-2 text-balance text-2xl font-light leading-snug text-white/90 lg:mt-8 lg:text-[28px]">{COPY.headline}</h2>
           <p className="mx-auto mt-3 max-w-md text-balance text-base font-light leading-relaxed text-white/65 lg:mx-0 lg:text-lg">{COPY.how}</p>
-          <div className="mt-7">{cta(true)}</div>
+          <div className="mt-7">{cta(true, 'hero')}</div>
         </div>
       </section>
 
@@ -151,7 +152,10 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           </Step>
 
           <Step n={3} title={COPY.s3t} body={COPY.s3b}>
-            <Link href={`/t/${DEMO_SLUG}`} className={`${GLASS_PANEL} group mx-auto block w-full max-w-[420px] rounded-3xl p-5 transition hover:bg-white/[.13]`}>
+            <OpenDemoLink
+              href={`/t/${DEMO_SLUG}?from=landing`}
+              signedIn={signedIn}
+              className={`${GLASS_PANEL} group mx-auto block w-full max-w-[420px] rounded-3xl p-5 transition hover:bg-white/[.13]`}>
               <span className="flex items-center gap-4">
                 <span
                   aria-hidden
@@ -175,14 +179,14 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
                   →
                 </span>
               </span>
-            </Link>
+            </OpenDemoLink>
           </Step>
         </>
       )}
 
       <section className="px-6 pb-4 pt-8 text-center">
         <p className="text-2xl font-light text-white/90 md:text-3xl">{COPY.final}</p>
-        <div className="mt-7 flex justify-center [&>div]:items-center">{cta(false)}</div>
+        <div className="mt-7 flex justify-center [&>div]:items-center">{cta(false, 'footer')}</div>
       </section>
       <footer className="pb-6 pt-10 text-center text-xs text-white/35">A MinionAI project</footer>
     </OwnerPage>

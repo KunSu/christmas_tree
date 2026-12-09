@@ -62,9 +62,10 @@ test('further down: three steps of the demo tree\'s own photos, the demo tree li
   expect(srcs).toHaveLength(8);
   for (const src of srcs) expect(demoThumbs.has(src), `${src} is a demo tree photo`).toBe(true);
   await expect(page.getByText(demo.photos[0].message)).toBeVisible();
-  // Step 3 is a link card to the demo tree, with no tree of its own.
+  // Step 3 is a link card to the demo tree, with no tree of its own. The
+  // query flag lets the demo tree's own page_view say it came from here.
   const demoLink = page.getByRole('link', { name: /Open the demo tree/ });
-  await expect(demoLink).toHaveAttribute('href', '/t/demo');
+  await expect(demoLink).toHaveAttribute('href', '/t/demo?from=landing');
   await expect(page.locator('canvas')).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Privacy' }).first()).toHaveAttribute('href', '/privacy');
   await expect(page.locator('footer')).toHaveText('A MinionAI project');
@@ -74,7 +75,7 @@ test('further down: three steps of the demo tree\'s own photos, the demo tree li
   await expect(page.locator('body')).not.toContainText(/\b20\b|\/ 80|up to \d|limit/i);
 
   await demoLink.click();
-  await expect(page).toHaveURL(`${NEW_BASE_URL}/t/demo`);
+  await expect(page).toHaveURL(`${NEW_BASE_URL}/t/demo?from=landing`);
   await expect(page.getByText('Preparing for Christmas...')).toBeHidden();
   await expect(page.getByRole('link', { name: 'Make your own tree' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Photo credits' })).toHaveCount(0);

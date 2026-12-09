@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { createClient } from '../../lib/supabase/client';
+import { recordEvent } from '../../events/client';
 import { GLASS_PILL } from '../glass';
 
 const GoogleLogo = () => (
@@ -17,10 +18,18 @@ const GoogleLogo = () => (
  * "Continue with Google": starts Supabase's OAuth (PKCE) flow, which comes
  * back to /auth/callback on this same origin.
  */
-export default function GoogleSignInButton({ className = '' }: { className?: string }) {
+export default function GoogleSignInButton({
+  placement,
+  className = '',
+}: {
+  /** Which of the two buttons this is, for `click_sign_in`. */
+  placement: 'hero' | 'footer';
+  className?: string;
+}) {
   const [state, setState] = useState<'idle' | 'redirecting' | 'failed'>('idle');
 
   const signIn = async () => {
+    recordEvent('click_sign_in', { placement });
     setState('redirecting');
     const { error } = await createClient().auth.signInWithOAuth({
       provider: 'google',
