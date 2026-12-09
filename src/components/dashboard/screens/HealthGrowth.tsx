@@ -158,14 +158,14 @@ function Rest({
   );
 }
 
-/** 首页 and 示例树: everything waits for events in this release. */
+/** 首页 and 示例树: everything waits for its numbers to be computed from the Events (PR 4). */
 export function PendingGroup({ group, view, windowLabel, query }: Props & { group: 'landing' | 'demo' }) {
   const metrics = metricsOf(group).sort((a, b) => Number(b.focus) - Number(a.focus));
   return (
     <>
       <p className="mt-6 flex items-start gap-2 rounded-xl border border-dashed border-db-line2 px-4 py-3 text-[12.5px] text-db-mfg">
         <Icon name="info" className="mt-0.5 size-4" />
-        这一组的数都要靠页面访问和点击的记录，记录还没接入，所以现在全部是待接入，不放假数。
+        这一组的数要按页面访问和点击的记录来算。记录已经开始（见记录接入），但这些数还没按记录算出来，所以现在全部是待接入，不放假数。
       </p>
       <div className="mt-3.5 grid gap-3.5 md:grid-cols-2">
         {metrics.map((m) => (

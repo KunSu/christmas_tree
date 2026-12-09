@@ -190,6 +190,13 @@ test.describe('the allowlisted account', () => {
     expect(problems).toEqual([]);
   });
 
+  test('the overview counts the Event names that arrived, not a fixed 0', async ({ page }) => {
+    await openDashboard(page, '/dashboard');
+    // The fixture has exactly one name arriving (EVENTS_ARRIVING_NAME).
+    await expect(page.getByText('1 / 19', { exact: true })).toBeVisible();
+    await expect(page.getByText('个事件近 7 天已接入')).toBeVisible();
+  });
+
   test('the database capacity row shows how much of it is the Events table', async ({ page }) => {
     await openDashboard(page, '/dashboard/health');
     const row = page.getByRole('listitem').filter({ has: page.getByRole('meter', { name: '数据库' }) });

@@ -69,6 +69,18 @@ test('every event has a plain-words label and a side', () => {
   }
 });
 
+test('now that Events are recorded, nothing says they still have to be added or are all pending', () => {
+  for (const m of METRICS) {
+    for (const text of [m.definition, m.source, ...m.caveats]) expect(text, m.key).not.toMatch(/需要新增|还没接入/);
+  }
+  // Whether an Event arrives is the 记录接入 screen's live reading, not a fixed field.
+  for (const e of EVENTS) expect(Object.keys(e).sort(), e.key).toEqual(['key', 'label', 'side']);
+});
+
+test('pin_result covers the PIN box being shown as well as the answer', () => {
+  expect(EVENTS.find((e) => e.key === 'pin_result')?.label).toMatch(/显示/);
+});
+
 test('every waitsFor event exists in EVENTS', () => {
   const known = new Set(EVENTS.map((e) => e.key));
   for (const m of METRICS) {
