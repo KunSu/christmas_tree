@@ -298,11 +298,13 @@ function capacityOf(snapshot: DashboardSnapshot): CapacityItem[] {
     return { key, label: LABELS[key], used, limit: LIMITS[key], unit: 'bytes', ratio: used / LIMITS[key], status: capacityStatus(used, LIMITS[key]) };
   };
   const sizes = snapshot.sizes.state === 'ok' ? snapshot.sizes : null;
+  // The Events table is part of the database: its row says how much.
+  const eventsBytes = snapshot.eventsSummary.state === 'ok' ? snapshot.eventsSummary.eventsBytes : null;
   return [
     counted('sitePhotos', snapshot.sitePhotoCount),
     counted('wishlistRows', snapshot.wishlist.length),
     sized('fileStorage', sizes ? sizes.storageBytes : null),
-    sized('database', sizes ? sizes.dbBytes : null),
+    { ...sized('database', sizes ? sizes.dbBytes : null), eventsBytes },
   ];
 }
 

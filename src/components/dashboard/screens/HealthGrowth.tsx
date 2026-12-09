@@ -1,7 +1,7 @@
 import { METRIC_BY_KEY, metricsOf, type MetricKey } from '../../../dashboard/catalog';
 import type { CapacityItem, DashboardView } from '../../../dashboard/types';
 import { StatusMark } from '../Badges';
-import { fmtAmount, fmtCapacityPct, fmtInt, fmtPct } from '../format';
+import { fmtAmount, fmtBytes, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import Icon from '../Icon';
 import MetricCard from '../MetricCard';
 import { Tier } from '../Screen';
@@ -111,6 +111,11 @@ function Capacity({ items, egressUrl }: { items: CapacityItem[]; egressUrl: stri
               {/* 80%: where yellow starts */}
               <span aria-hidden="true" className="absolute -inset-y-[3px] left-[80%] w-[1.5px] bg-db-mfg2 opacity-70" />
             </div>
+            {item.eventsBytes !== undefined ? (
+              <p className="mt-1.5 text-[12px] tabular-nums text-db-mfg">
+                {item.eventsBytes === null ? '其中 Events 表：读不到' : `其中 Events 表 ${fmtBytes(item.eventsBytes)}`}
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>

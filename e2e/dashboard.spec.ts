@@ -190,6 +190,12 @@ test.describe('the allowlisted account', () => {
     expect(problems).toEqual([]);
   });
 
+  test('the database capacity row shows how much of it is the Events table', async ({ page }) => {
+    await openDashboard(page, '/dashboard/health');
+    const row = page.getByRole('listitem').filter({ has: page.getByRole('meter', { name: '数据库' }) });
+    await expect(row.getByText(`其中 Events 表 ${fmtBytes(EVENTS_BYTES)}`, { exact: true })).toBeVisible();
+  });
+
   test('every funnel step says whether it has data', async ({ page }) => {
     await openDashboard(page, '/dashboard/funnel');
     const steps = page.getByRole('region', { name: '六步，从到达首页到礼物送到' }).getByRole('listitem');

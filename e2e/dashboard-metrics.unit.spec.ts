@@ -244,6 +244,22 @@ test.describe('capacity', () => {
     expect(capacity(snapshot({ wishlist: rows.slice(1) })).wishlistRows.status).toBe('none');
   });
 
+  test('the database row carries the Events table size; no other row does', () => {
+    const c = capacity(
+      snapshot({
+        sizes: { state: 'ok', dbBytes: 50 * MB, storageBytes: 0 },
+        eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 3 * MB },
+      }),
+    );
+    expect(c.database).toMatchObject({ used: 50 * MB, eventsBytes: 3 * MB });
+    for (const key of ['sitePhotos', 'wishlistRows', 'fileStorage'] as const) expect(c[key].eventsBytes).toBeUndefined();
+    // The summary missing or failed: the Events part is unknown, the row itself is unchanged.
+    for (const state of ['missing', 'error'] as const) {
+      const d = capacity(snapshot({ sizes: { state: 'ok', dbBytes: 50 * MB, storageBytes: 0 }, eventsSummary: { state } })).database;
+      expect(d).toMatchObject({ used: 50 * MB, status: 'none', eventsBytes: null });
+    }
+  });
+
   test('sizes not readable yet: unknown, yellow, and says the migration is not applied', () => {
     const c = capacity(snapshot({ sizes: { state: 'missing' } }));
     for (const key of ['fileStorage', 'database'] as const) {

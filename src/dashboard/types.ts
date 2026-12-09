@@ -154,6 +154,8 @@ export interface CapacityItem {
   status: Status;
   /** Set when used is null: "迁移未应用" or "读取失败". */
   unreadableReason?: string;
+  /** Database row only: how much of it is the Events table (null when the Events summary cannot be read). */
+  eventsBytes?: number | null;
 }
 
 /** The "记录接入" screen's row for one Event name: catalog text plus live counts. */
