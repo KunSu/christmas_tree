@@ -143,6 +143,27 @@ test.describe('Visitor ID cookie from the proxy', () => {
     }
   });
 
+  test('in Production the page check reads the path as Next does: %xx decoded, any case', async () => {
+    process.env.VERCEL_ENV = 'production';
+    for (const [host, path] of [
+      [MAIN, '/%61pi/sync'],
+      [MAIN, '/API/sync'],
+      [MAIN, '/Api/Cron/keepalive'],
+      [MAIN, '/%5Fnext/static/chunks/app.js'],
+      [MAIN, '/_NEXT/static/chunks/app.js'],
+      [MAIN, '/%41ssets/photo.webp'],
+      [MAIN, '/file%2Esvg'],
+      [MAIN, '/FAVICON.ICO'],
+      [MAIN, '/%zz'],
+      [TREE_A_HOST, '/%61pi/sync'],
+    ] as const) {
+      expect(proxyVidLines(await run(host, path)), `${host}${path}`).toHaveLength(0);
+    }
+    for (const [host, path] of [[MAIN, '/%70rivacy'], [MAIN, '/t/%61bc'], [TREE_A_HOST, '/t/%78']] as const) {
+      expect(proxyVidLines(await run(host, path)), `${host}${path}`).toHaveLength(1);
+    }
+  });
+
   test('in Production a kept Visitor ID is left alone; a bad one is replaced', async () => {
     process.env.VERCEL_ENV = 'production';
     expect(proxyVidLines(await run(MAIN, '/', { cookie: `vid=${OTHER_VID}` }))).toHaveLength(0);

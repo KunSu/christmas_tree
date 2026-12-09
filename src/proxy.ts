@@ -16,12 +16,27 @@ const NO_SESSION_PATHS = /^\/(_next\/|assets\/|api\/cron\/|api\/sync$|favicon\.i
 const NOT_A_PAGE = /^\/(_next\/|assets\/|api\/|[^/]+\.(ico|svg|png|txt|xml|webmanifest)$)/i;
 
 /**
+ * Whether the path names a page, read the way Next resolves it: `%xx`
+ * decoded (so /%61pi/sync is the endpoint) and any case. A path that does
+ * not decode is not a page (Next refuses it).
+ */
+function isPagePath(pathname: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return false;
+  }
+  return !NOT_A_PAGE.test(decoded);
+}
+
+/**
  * Gives a browser its Visitor ID (src/events/visitorId.ts) on a page answer,
  * in Production only, when it has no valid one. Each domain sets its own
  * (no Domain attribute), so a Dedicated domain's id is not the main one's.
  */
 function withVisitorId(request: NextRequest, response: NextResponse): NextResponse {
-  if (NOT_A_PAGE.test(request.nextUrl.pathname)) return response;
+  if (!isPagePath(request.nextUrl.pathname)) return response;
   const cookie = newVisitorCookie(eventsMode(), request.cookies.get(VISITOR_COOKIE)?.value);
   if (cookie) response.cookies.set(cookie);
   return response;
