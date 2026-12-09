@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Experience, { type ExperienceLayout } from './Experience';
+import type { ScenePage } from '../events/sceneLoad';
 import { TreeProvider } from '../tree/TreeContext';
 import { PRESET_STYLES } from '../tree/presets';
 import type { Tree } from '../tree/types';
@@ -13,11 +14,14 @@ import type { Tree } from '../tree/types';
  */
 export default function TreeView({
   tree,
+  page,
   layout = 'page',
   fill = false,
   children,
 }: {
   tree: Tree;
+  /** Which page shows the scene (its scene Events say so). */
+  page: ScenePage;
   /** `hero` fits the scene into its parent box (see Experience). */
   layout?: ExperienceLayout;
   /** Size the scene by the parent box, not the screen (see Experience). */
@@ -30,7 +34,7 @@ export default function TreeView({
         className={layout === 'hero' ? 'relative h-full' : fill ? 'h-full' : undefined}
         style={{ fontFamily: PRESET_STYLES[tree.preset].pageFontFamily }}
       >
-        <Experience layout={layout} fill={fill} />
+        <Experience page={page} layout={layout} fill={fill} />
         {children}
       </div>
     </TreeProvider>

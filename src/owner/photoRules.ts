@@ -72,6 +72,23 @@ export const signatureForDb = (text: string): string | null => (text.trim() === 
 export const TREE_FULL = 'This tree is full: it holds 20 photos. Delete one to add another.';
 export const SITE_FULL = 'This year’s trees are full';
 
+/** What an Event may carry as an error code (the database keeps nothing else): a short token, never free text. */
+const ERROR_CODE = /^[A-Za-z0-9_.:-]{1,40}$/;
+/** The tokens the database's photo rules raise as their message (supabase/README.md). */
+const RULE_CODES = new Set(['tree_photo_limit', 'site_photo_limit', 'tree_collapsed', 'photo_files_missing']);
+
+/**
+ * The raw code of a failed photo write, for the photo_upload Event, taken
+ * before photoErrorMessage turns it into words: the photo rule it broke,
+ * else the database's own code, else the HTTP status. None when there was no
+ * answer or nothing in it is a short token.
+ */
+export function photoErrorCode(error: { code?: string; message?: string }, status?: number): string | undefined {
+  if (error.message && RULE_CODES.has(error.message)) return error.message;
+  if (error.code && ERROR_CODE.test(error.code)) return error.code;
+  return status ? String(status) : undefined;
+}
+
 /** Rule errors from photo writes (supabase/README.md), as one sentence an owner can act on. */
 export function photoErrorMessage(error: { code?: string; message?: string }): string {
   const m = error.message ?? '';
