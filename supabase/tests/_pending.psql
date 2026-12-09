@@ -3,3 +3,4 @@
 -- Each ticket appends its own migration here, in order; once a migration is
 -- applied to the live project, its line is removed.
 \ir ../migrations/20261209000000_christmas_tree_events.sql
+\ir ../migrations/20261209030000_christmas_tree_events_triggers.sql
