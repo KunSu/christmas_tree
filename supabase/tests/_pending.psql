@@ -5,4 +5,5 @@
 \ir ../migrations/20261209000000_christmas_tree_events.sql
 \ir ../migrations/20261209010000_christmas_tree_events_sign_in.sql
 \ir ../migrations/20261209030000_christmas_tree_events_triggers.sql
+\ir ../migrations/20261209040000_christmas_tree_events_retention.sql
 \ir ../migrations/20261209050000_christmas_tree_events_summary.sql

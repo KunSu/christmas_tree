@@ -1,8 +1,9 @@
 // Test-only: the `.e2e.ts` extension is picked up only when E2E_FIXTURES=1
 // (see next.config.ts), so a normal build has no such route. E2E reads,
 // clears and arms the Events capture (e2e/fixtures/events.ts) through it,
-// always for one Visitor ID (e2e/support/events.ts).
-import { armTurnAway, capturedWrites, clearCaptured, type TurnAwayReason } from '../../../../../e2e/fixtures/events';
+// always for one Visitor ID (e2e/support/events.ts); server Events, which
+// have none, are read by name (`?server=server_error`).
+import { armTurnAway, capturedServerWrites, capturedWrites, clearCaptured, type TurnAwayReason } from '../../../../../e2e/fixtures/events';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,15 @@ function visitorOf(request: Request): string | null {
 
 const refuse = () => new Response('e2ecapture: fixture build only, one visitor id', { status: 400 });
 
+/** The server Event names, which carry no Visitor ID. */
+const SERVER_NAMES = new Set(['server_error', 'cron_run']);
+
 export async function GET(request: Request) {
+  const server = new URL(request.url).searchParams.get('server');
+  if (server !== null) {
+    if (process.env.E2E_FIXTURES !== '1' || !SERVER_NAMES.has(server)) return refuse();
+    return Response.json({ writes: capturedServerWrites(server) }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const visitor = visitorOf(request);
   if (process.env.E2E_FIXTURES !== '1' || !visitor) return refuse();
   return Response.json({ writes: capturedWrites(visitor) }, { headers: { 'Cache-Control': 'no-store' } });
