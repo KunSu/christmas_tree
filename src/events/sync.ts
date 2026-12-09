@@ -42,7 +42,7 @@ export type EventsWrite = (events: IncomingEvent[], context: EventContext) => Pr
 export interface SyncDeps {
   /** `off`: write nothing (not Production). `e2e`: the fixture build acting as Production, captured writes only. */
   mode: EventsMode;
-  /** The `vid` cookie when it holds a valid Visitor ID, else null. */
+  /** The `vid` cookie when it holds a valid Visitor ID, else null (the batch is then dropped). */
   visitorId: () => string | null;
   /** The verified session's user id (getClaims `sub`). Read only for a batch that will be written. */
   userId: () => Promise<string | undefined>;
@@ -172,12 +172,17 @@ export async function handleSync(request: Request, deps: SyncDeps): Promise<Resp
   const batch = raw === null ? ({ ok: false } as const) : parseBatch(raw);
   if (!batch.ok) return status(400);
   if (deps.mode === 'off') return noContent();
+  // A real browser got its Visitor ID with its first page; a batch without
+  // one is a script or a cookie-less client. Dropping it keeps the
+  // per-visitor limit from being skipped (Kun's decision 2026-12-09).
+  const visitorId = deps.visitorId();
+  if (visitorId === null) return noContent();
 
   const ua = request.headers.get('user-agent');
   const userId = (await deps.userId())?.toLowerCase() ?? null;
   const context: EventContext = {
     source: 'browser',
-    visitor_id: deps.visitorId(),
+    visitor_id: visitorId,
     user_id: userId,
     env: deps.mode,
     domain_kind: Object.hasOwn(deps.treeHosts, hostOf(request.headers.get('host'))) ? 'dedicated' : 'main',

@@ -233,8 +233,20 @@ test.describe('handleSync: what the server adds', () => {
     expect(writes[0].context).toMatchObject({ is_bot: true, device: null });
   });
 
-  test('no Visitor ID cookie: visitor_id null', async () => {
-    expect(await contextOf({ visitorId: () => null })).toMatchObject({ visitor_id: null });
+  test('no valid Visitor ID cookie: answered 204, nothing written, the session not read', async () => {
+    let read = 0;
+    const { deps: d, writes } = deps({ visitorId: () => null, userId: async () => (read++, USER) });
+    const res = await handleSync(request(), d);
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe('');
+    expect(writes).toEqual([]);
+    expect(read).toBe(0);
+  });
+
+  test('no valid Visitor ID cookie and a bad body: still 400', async () => {
+    const { deps: d, writes } = deps({ visitorId: () => null });
+    expect((await handleSync(request({ body: 'nope' }), d)).status).toBe(400);
+    expect(writes).toEqual([]);
   });
 
   test('a signed-in owner: user_id from the verified session, not internal', async () => {
@@ -249,9 +261,10 @@ test.describe('handleSync: what the server adds', () => {
   });
 
   test('a user_id or visitor_id in the body is never taken', async () => {
-    const { deps: d, writes } = deps({ visitorId: () => null });
-    await handleSync(request({ body: body({ user_id: USER, visitor_id: VID, events: [{ name: 'page_view' }] }) }), d);
-    expect(writes[0].context).toMatchObject({ user_id: null, visitor_id: null });
+    const { deps: d, writes } = deps();
+    const other = '11111111-2222-4333-8444-555555555555';
+    await handleSync(request({ body: body({ user_id: USER, visitor_id: other, events: [{ name: 'page_view' }] }) }), d);
+    expect(writes[0].context).toMatchObject({ user_id: null, visitor_id: VID });
   });
 
   test('the session is not read for a bad body', async () => {

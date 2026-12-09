@@ -2,8 +2,16 @@
 // (see next.config.ts), so a normal build has no such route. E2E reads,
 // clears and arms the Events capture (e2e/fixtures/events.ts) through it,
 // always for one Visitor ID (e2e/support/events.ts); server Events, which
-// have none, are read by name (`?server=server_error`).
-import { armTurnAway, capturedServerWrites, capturedWrites, clearCaptured, type TurnAwayReason } from '../../../../../e2e/fixtures/events';
+// have none, are read by name (`?server=server_error`); browser writes
+// without one, which the endpoint drops, by `?browser=anonymous`.
+import {
+  armTurnAway,
+  capturedAnonymousBrowserWrites,
+  capturedServerWrites,
+  capturedWrites,
+  clearCaptured,
+  type TurnAwayReason,
+} from '../../../../../e2e/fixtures/events';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +28,10 @@ const refuse = () => new Response('e2ecapture: fixture build only, one visitor i
 const SERVER_NAMES = new Set(['server_error', 'cron_run']);
 
 export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.get('browser') === 'anonymous') {
+    if (process.env.E2E_FIXTURES !== '1') return refuse();
+    return Response.json({ writes: capturedAnonymousBrowserWrites() }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const server = new URL(request.url).searchParams.get('server');
   if (server !== null) {
     if (process.env.E2E_FIXTURES !== '1' || !SERVER_NAMES.has(server)) return refuse();

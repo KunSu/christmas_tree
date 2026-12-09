@@ -44,6 +44,15 @@ export async function capturedServerWrites(name: 'server_error' | 'cron_run'): P
   return ((await res.json()) as { writes: CapturedWrite[] }).writes;
 }
 
+/** Every captured browser write without a Visitor ID (the endpoint drops such batches). */
+export async function capturedAnonymousBrowserWrites(): Promise<CapturedWrite[]> {
+  const res = await ok(
+    await fetch(`${NEW_BASE_URL}/api/e2e/events?browser=anonymous`, { cache: 'no-store' }),
+    'reading the anonymous browser Events capture',
+  );
+  return ((await res.json()) as { writes: CapturedWrite[] }).writes;
+}
+
 export async function clearCaptured(visitorId: string) {
   await ok(await fetch(captureUrl(visitorId), { method: 'DELETE' }), 'clearing the Events capture');
 }

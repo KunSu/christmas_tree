@@ -81,6 +81,10 @@ export const capturedServerWrites = (name: string) =>
     (w) => w.context?.source === 'server' && w.context?.visitor_id == null && w.events.some((e) => e.name === name),
   );
 
+/** Browser writes without a Visitor ID: the endpoint drops such batches, so there should be none. */
+export const capturedAnonymousBrowserWrites = () =>
+  store().writes.filter((w) => w.context?.source === 'browser' && w.context?.visitor_id == null);
+
 export function clearCaptured(visitorId: string) {
   const s = store();
   s.writes = s.writes.filter((w) => w.context?.visitor_id !== visitorId);

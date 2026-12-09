@@ -1,7 +1,7 @@
 import { loadEnvConfig } from '@next/env';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { DASHBOARD_OWNER_ID, assertFixtureServer, cookieHeader, dashboardOwnerSession } from './support/dashboard';
-import { capturedWrites, turnAwayNext } from './support/events';
+import { capturedAnonymousBrowserWrites, capturedWrites, turnAwayNext, type CapturedWrite } from './support/events';
 import { TREE_A_HOST } from './support/hosts';
 
 // `POST /api/sync` over HTTP against the local fixture build, which acts as
@@ -83,6 +83,29 @@ test('the signed-in Internal account comes from the verified session and is tagg
   const session = cookieHeader(await dashboardOwnerSession());
   expect((await post(request, vid, LANDING, { cookies: session })).status()).toBe(204);
   expect((await capturedWrites(vid))[0].context).toMatchObject({ user_id: DASHBOARD_OWNER_ID, is_internal: true });
+});
+
+test('a batch without a valid Visitor ID cookie is answered 204 and dropped', async ({ request }) => {
+  const marker = crypto.randomUUID();
+  const data = { events: [{ name: 'page_view', props: { page: 'landing', marker } }] };
+  const hasMarker = (w: CapturedWrite) => w.events.some((e) => e.props?.marker === marker);
+  for (const cookie of ['', 'vid=not-a-uuid']) {
+    const res = await request.post('/api/sync', {
+      headers: {
+        host: MAIN,
+        origin: `https://${MAIN}`,
+        'sec-fetch-site': 'same-origin',
+        'user-agent': DESKTOP_UA,
+        'content-type': 'application/json',
+        ...(cookie ? { cookie } : {}),
+      },
+      data: JSON.stringify(data),
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(204);
+    expect(await res.text()).toBe('');
+  }
+  expect((await capturedAnonymousBrowserWrites()).filter(hasMarker)).toEqual([]);
 });
 
 test('a user id in the body is never taken', async ({ request }) => {
