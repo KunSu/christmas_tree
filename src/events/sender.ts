@@ -10,7 +10,8 @@
  *     A batch is at most 50 Events (the endpoint's limit).
  *   - server_busy, a server failure or a network failure: the batch is kept
  *     and tried on later flushes, each wait twice the one before, at most
- *     2 more tries, then dropped.
+ *     2 more tries, then dropped. The same holds for a batch sent while the
+ *     page is hidden (hidden is not always gone: another tab).
  *   - too_frequent: the batch is dropped and nothing goes out for the
  *     retry-after time.
  *   - A refused batch (bad body) is dropped.
@@ -61,7 +62,8 @@ interface Batch {
 
 export function createSender({ transport, clock }: { transport: Transport; clock: SenderClock }): Sender {
   const queue: OutgoingEvent[] = [];
-  let retry: Batch | null = null;
+  /** Batches to try again, oldest failure first. */
+  const retries: Batch[] = [];
   let inFlight = false;
   let slowUntil = 0;
   let timer: unknown = null;
@@ -81,23 +83,23 @@ export function createSender({ transport, clock }: { transport: Transport; clock
 
   /** Arms the one timer for the next flush that could send something. */
   const schedule = () => {
-    if (timer !== null || inFlight || (!retry && queue.length === 0)) return;
+    if (timer !== null || inFlight || (retries.length === 0 && queue.length === 0)) return;
     const now = clock.now();
     let delay = FLUSH_MS;
     if (now < slowUntil) delay = slowUntil - now;
-    else if (retry) delay = Math.max(0, retry.notBefore - now);
+    else if (retries.length > 0) delay = Math.max(0, retries[0].notBefore - now);
     timer = clock.setTimeout(() => {
       timer = null;
       flush();
     }, delay);
   };
 
-  const canSendNow = () => !inFlight && clock.now() >= slowUntil && !retry;
+  const canSendNow = () => !inFlight && clock.now() >= slowUntil && retries.length === 0;
 
   const settle = (batch: Batch, result: SendResult) => {
     if (result.kind === 'slow_down') slowUntil = clock.now() + result.retryAfterMs;
     if (result.kind === 'retry' && batch.attempts < MAX_ATTEMPTS) {
-      retry = { ...batch, notBefore: clock.now() + FLUSH_MS * 2 ** (batch.attempts - 1) };
+      retries.push({ ...batch, notBefore: clock.now() + FLUSH_MS * 2 ** (batch.attempts - 1) });
     }
   };
 
@@ -106,10 +108,10 @@ export function createSender({ transport, clock }: { transport: Transport; clock
     const now = clock.now();
     if (now < slowUntil) return schedule();
     let batch: Batch;
-    if (retry) {
-      if (now < retry.notBefore) return schedule();
-      batch = { ...retry, attempts: retry.attempts + 1 };
-      retry = null;
+    if (retries.length > 0) {
+      if (now < retries[0].notBefore) return schedule();
+      const next = retries.shift()!;
+      batch = { ...next, attempts: next.attempts + 1 };
     } else if (queue.length > 0) {
       batch = { events: queue.splice(0, BATCH_MAX), attempts: 1, notBefore: 0 };
     } else {
@@ -139,16 +141,16 @@ export function createSender({ transport, clock }: { transport: Transport; clock
     flushOnHide() {
       try {
         if (clock.now() < slowUntil) return;
-        const batches: OutgoingEvent[][] = [];
-        if (retry) batches.push(retry.events);
-        retry = null;
-        while (queue.length > 0) batches.push(queue.splice(0, BATCH_MAX));
+        const batches: Batch[] = retries.splice(0).map((b) => ({ ...b, attempts: b.attempts + 1 }));
+        while (queue.length > 0) batches.push({ events: queue.splice(0, BATCH_MAX), attempts: 1, notBefore: 0 });
         if (batches.length === 0) return;
         clearTimer();
-        // The page may be gone before these answer; only a slow-down is kept.
-        for (const events of batches) {
-          void send(events, true).then((result) => {
-            if (result.kind === 'slow_down') slowUntil = clock.now() + result.retryAfterMs;
+        // The page may be gone before these answer; if it is still there, a
+        // failed batch is kept for a later flush like any other.
+        for (const batch of batches) {
+          void send(batch.events, true).then((result) => {
+            settle(batch, result);
+            schedule();
           });
         }
       } catch {

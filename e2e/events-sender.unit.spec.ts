@@ -234,6 +234,52 @@ test.describe('when the page is hidden', () => {
     await settle();
     expect(sent).toHaveLength(0);
   });
+
+  // Hidden is not always gone (another tab): what fails then is tried again later, like any batch.
+  for (const failure of [{ kind: 'retry' } as const, 'throw' as const]) {
+    const why = failure === 'throw' ? 'a network failure' : 'server_busy';
+    test(`${why} while hidden: the batch is kept and tried at most twice more on later flushes`, async () => {
+      const { sender, sent, advance, settle } = setup([failure, failure, failure]);
+      sender.record(ev(1));
+      sender.flushOnHide();
+      await settle();
+      await advance(60_000);
+      expect(sent.map(ns)).toEqual([[1], [1], [1]]);
+      expect(sent.map((s) => s.keepalive)).toEqual([true, false, false]);
+    });
+
+    test(`${why} while hidden once: the next flush gets it through`, async () => {
+      const { sender, sent, advance, settle } = setup([failure]);
+      sender.record(ev(1));
+      sender.flushOnHide();
+      await settle();
+      await advance(10_000);
+      expect(sent.map(ns)).toEqual([[1], [1]]);
+    });
+  }
+
+  test('a retried batch that fails again while hidden keeps its count of tries', async () => {
+    const { sender, sent, advance, settle } = setup([{ kind: 'retry' }, { kind: 'retry' }, { kind: 'retry' }]);
+    sender.record(ev(1));
+    await advance(5_000); // try 1 fails
+    sender.flushOnHide(); // try 2, hidden, fails
+    await settle();
+    await advance(60_000); // try 3 fails, then dropped
+    expect(sent.map(ns)).toEqual([[1], [1], [1]]);
+    expect(sent.map((s) => s.keepalive)).toEqual([false, true, false]);
+  });
+
+  test('several batches failing while hidden are each kept and tried again', async () => {
+    const { sender, sent, advance, settle } = setup([{ kind: 'retry' }, { kind: 'retry' }, { kind: 'retry' }]);
+    sender.record(ev(0));
+    await advance(5_000); // [0] fails: while it waits, nothing else is sent
+    for (let i = 1; i <= 60; i++) sender.record(ev(i));
+    sender.flushOnHide(); // [0] fails again, [1..50] fails, [51..60] gets through
+    await settle();
+    await advance(60_000);
+    const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => i + from);
+    expect(sent.map(ns)).toEqual([[0], [0], range(1, 50), range(51, 60), [0], range(1, 50)]);
+  });
 });
 
 test.describe('resultOf: what an answer means', () => {
