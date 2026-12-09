@@ -15,8 +15,8 @@ function authorized(header: string | null): boolean {
  * Daily Vercel Cron call. Supabase pauses a free project after 7 idle days;
  * one cheap RPC with the publishable key keeps it awake. Then trees deleted
  * more than 30 days ago are removed for good with the secret key (server
- * only), the run is recorded as one cron_run Event, and Events older than
- * 400 days are removed (src/server/dailyJob.ts). Those steps log their
+ * only), the run is recorded as one cron_run Event, and, in Production only,
+ * Events older than 400 days are removed (src/server/dailyJob.ts). Those steps log their
  * failures and never change the answer.
  */
 export async function GET(request: Request) {

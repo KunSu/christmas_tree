@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { runDailyJob, type CronRunProps, type DailyJobDeps } from '../src/server/dailyJob';
+import { dailyJobDeps, runDailyJob, type CronRunProps, type DailyJobDeps } from '../src/server/dailyJob';
 
 /**
  * The daily job (src/app/api/cron/keepalive/route.ts): wake the project, purge
@@ -77,4 +77,56 @@ test('failed recording or retention never changes the result', async () => {
   });
   expect(await runDailyJob(deps)).toEqual({ awake: true, purge: { purged: 2, failed: 0 } });
   expect(logged).toHaveLength(2);
+});
+
+/** The real retention step, with a fetch that records every request instead of reaching the network. */
+function retentionWith(mode: 'production' | 'e2e' | 'off') {
+  const urls: string[] = [];
+  const fetchSpy = (async (input: RequestInfo | URL) => {
+    urls.push(input instanceof Request ? input.url : String(input));
+    return new Response(JSON.stringify({ events: 0, turned_away: 0, rate: 0 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  const deps = dailyJobDeps({
+    url: 'https://project.example.test',
+    publishableKey: 'publishable',
+    secretKey: 'secret',
+    mode,
+    fixtureBuild: false,
+    fetch: fetchSpy,
+  });
+  return { urls, deps };
+}
+
+test('retention calls purge_old_events in Production', async () => {
+  const { urls, deps } = retentionWith('production');
+  await deps.purgeOldEvents();
+  expect(urls).toEqual(['https://project.example.test/rest/v1/rpc/purge_old_events']);
+});
+
+for (const mode of ['e2e', 'off'] as const) {
+  test(`retention reaches no database outside Production (${mode})`, async () => {
+    const { urls, deps } = retentionWith(mode);
+    await deps.purgeOldEvents();
+    expect(urls).toEqual([]);
+  });
+}
+
+test('retention in a fixture build reaches no database even if the mode says Production', async () => {
+  const urls: string[] = [];
+  const deps = dailyJobDeps({
+    url: 'https://project.example.test',
+    publishableKey: 'publishable',
+    secretKey: 'secret',
+    mode: 'production',
+    fixtureBuild: true,
+    fetch: (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch,
+  });
+  await expect(deps.purgeOldEvents()).rejects.toThrow(/fixture build/);
+  expect(urls).toEqual([]);
 });

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { eventsMode, type EventsMode } from '../events/mode';
 import { recordServerEvent } from '../events/server';
 import { purgeForCron } from './purgeDeletedTrees';
 
@@ -45,17 +46,29 @@ export async function runDailyJob(deps: DailyJobDeps): Promise<{ awake: boolean;
   return { awake, purge };
 }
 
-/** The real steps, over the Data API (publishable key to wake up, secret key for the rest). */
+/**
+ * The real steps, over the Data API (publishable key to wake up, secret key
+ * for the rest). Retention runs only in Production, like every other Events
+ * write: elsewhere it is skipped, and a fixture build refuses it outright so
+ * its tests never reach the shared database's Events.
+ */
 export function dailyJobDeps({
   url,
   publishableKey,
   secretKey,
   log = console.error,
+  mode = eventsMode(),
+  fixtureBuild = process.env.E2E_FIXTURES === '1',
+  fetch: fetchImpl,
 }: {
   url: string;
   publishableKey: string;
   secretKey: string | undefined;
   log?: (...args: unknown[]) => void;
+  mode?: EventsMode;
+  fixtureBuild?: boolean;
+  /** Stands in for the network in tests (retention only). */
+  fetch?: typeof fetch;
 }): DailyJobDeps {
   return {
     async wakeUp() {
@@ -70,8 +83,13 @@ export function dailyJobDeps({
     purge: () => purgeForCron({ url, secretKey, log }),
     record: (props) => recordServerEvent('cron_run', { ...props }),
     async purgeOldEvents() {
+      if (mode !== 'production') return;
+      if (fixtureBuild) throw new Error('fixture build: Events retention never runs against the database');
       if (!secretKey) throw new Error('SUPABASE_SECRET_KEY is not set');
-      const admin = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      const admin = createClient(url, secretKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        ...(fetchImpl ? { global: { fetch: fetchImpl } } : {}),
+      });
       const { error } = await admin.schema('christmas_tree').rpc('purge_old_events');
       if (error) throw new Error(`purge_old_events failed: ${error.message}`);
     },
