@@ -152,6 +152,35 @@ select tests.visit(:'s_b1', null);
 :as_admin
 select tests.ok('a view without a Visitor ID is stored without a stand-in', tests.last_visitor('b1') is null);
 
+-- One batch looks a slug up at most once per Event name (and PIN result), so
+-- repeating a candidate slug cannot add up the time a known one takes.
+create function tests.repeat_of(n int, ev jsonb) returns jsonb language sql as $$
+  select jsonb_agg(ev) from generate_series(1, n)
+$$;
+grant execute on function tests.repeat_of(int, jsonb) to service_role;
+:as_service
+select tests.tree_events_n() as before_n \gset
+select tests.ok('a known slug repeated 50 times in one batch is accepted once',
+  christmas_tree.log_event(tests.repeat_of(50, jsonb_build_object('name', 'tree_view', 'slug', :'s_a1')),
+    tests.ctx('browser', '20202020-0000-4000-a000-000000000008', null)) = '{"ok": true, "accepted": 1}');
+select tests.ok('an unknown slug repeated 50 times is answered the same',
+  christmas_tree.log_event(tests.repeat_of(50, '{"name":"tree_view","slug":"tvnosuchtree0001"}'::jsonb),
+    tests.ctx('browser', '20202020-0000-4000-a000-000000000009', null)) = '{"ok": true, "accepted": 1}');
+select tests.ok('pin_result repeats count once per slug and result, a tree_view of that slug once more, other slugs apart',
+  christmas_tree.log_event(
+    tests.repeat_of(10, jsonb_build_object('name', 'pin_result', 'slug', :'s_a2', 'props', '{"result":"wrong"}'::jsonb))
+    || tests.repeat_of(10, jsonb_build_object('name', 'pin_result', 'slug', :'s_a2', 'props', '{"result":"ok"}'::jsonb))
+    || jsonb_build_array(jsonb_build_object('name', 'pin_result', 'slug', :'s_a2', 'props', '{"result":"shown"}'::jsonb),
+                         jsonb_build_object('name', 'tree_view', 'slug', :'s_a2'),
+                         jsonb_build_object('name', 'tree_view', 'slug', :'s_a1'),
+                         jsonb_build_object('name', 'tree_view', 'slug', 'tvnosuchtree0001'),
+                         '{"name":"page_view","props":{"page":"tree"}}'::jsonb,
+                         '{"name":"page_view","props":{"page":"tree"}}'::jsonb),
+    tests.ctx('browser', '20202020-0000-4000-a000-00000000000a', null)) = '{"ok": true, "accepted": 8}');
+:as_admin
+select tests.ok('only the first of each repeat was stored',
+  tests.tree_events_n() = :before_n + 6, (tests.tree_events_n() - :before_n)::text);
+
 -- By the Owner at write time: the session is the Owner, or this browser signed in as them.
 :as_service
 select tests.visit(:'s_a1', :v4, :user_a);

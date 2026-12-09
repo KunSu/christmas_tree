@@ -22,7 +22,9 @@
 -- answers `too_frequent`, each with `retry_after`: the seconds to the end of
 -- the minute, or for the daily cap to the next Los Angeles midnight, at most
 -- an hour. The Events the database triggers write are outside every limit.
--- The `accepted` count does not depend on whether a slug names a Tree.
+-- The `accepted` count does not depend on whether a slug names a Tree; a
+-- batch's repeats of one slug (same Tree Event name and PIN result) count
+-- and are looked up once.
 --
 -- Two extension points, replaced by later migrations with the same
 -- signature instead of editing log_event: `_event_tree_fields` turns a
@@ -144,6 +146,8 @@ declare
   v_name     text;
   v_props    jsonb;
   v_slug     text;
+  v_seen     text[] := '{}';
+  v_seen_key text;
   v_ts       timestamptz;
   v_row_vid  uuid;
   v_row_user uuid;
@@ -225,7 +229,6 @@ begin
        or not (v_name = any (case v_source when 'browser' then c_browser else c_server end)) then
       continue;
     end if;
-    v_accepted := v_accepted + 1;
 
     -- Keep only the known keys of this name, with a value that matches.
     select coalesce(jsonb_object_agg(p.key, p.value), '{}') into v_props
@@ -264,6 +267,19 @@ begin
                                     and p.value::numeric between s.arg[1]::numeric and s.arg[2]::numeric end
              else false
            end;
+
+    -- A slug is looked up at most once per batch for each Tree Event (and
+    -- PIN result), so repeating one candidate slug cannot add up the time a
+    -- known one takes; later repeats are skipped and not counted, the same
+    -- for known and unknown slugs.
+    if v_name in ('tree_view', 'pin_result') then
+      v_seen_key := v_name || '|' || coalesce(v_props->>'result', '') || '|' || coalesce(v_item->>'slug', '');
+      if v_seen_key = any (v_seen) then
+        continue;
+      end if;
+      v_seen := v_seen || v_seen_key;
+    end if;
+    v_accepted := v_accepted + 1;
 
     v_ts := now();
     v_row_vid := case when v_source = 'browser' then v_visitor end;
