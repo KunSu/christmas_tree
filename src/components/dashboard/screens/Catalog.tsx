@@ -28,7 +28,7 @@ export function Events({ view, query }: { view: DashboardView; query: string }) 
               <th scope="col" className="border-b border-db-line px-3 py-2 font-medium">事件</th>
               <th scope="col" className="border-b border-db-line px-3 py-2 font-medium whitespace-nowrap">在哪记录</th>
               <th scope="col" className="border-b border-db-line px-3 py-2 font-medium">状态</th>
-              <th scope="col" className="border-b border-db-line px-3 py-2 font-medium whitespace-nowrap">最近一次（近 7 天）</th>
+              <th scope="col" className="border-b border-db-line px-3 py-2 font-medium whitespace-nowrap">最近一次</th>
               <th scope="col" className="border-b border-db-line px-3 py-2 font-medium">等它的指标</th>
             </tr>
           </thead>

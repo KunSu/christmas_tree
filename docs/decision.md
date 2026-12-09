@@ -78,11 +78,11 @@ Why accepted: no data or secret leaks, and the repo is public, so the route's ex
 ### Two guards on Events volume
 - `/api/sync` drops a browser batch that has no valid Visitor ID cookie: it answers 204 and writes nothing.
 - `log_event` caps the whole site at 200 000 Events per America/Los_Angeles day, counted with the per-minute site-wide limit. Past it a batch is turned away as `server_busy`, counted in `events_turned_away`, with `retry_after` the seconds to the next LA midnight, at most 3600. The day's counter is a row of its own in `events_rate`, kept through the 2-minute pruning and pruned after 2 days.
-Why: a script without the cookie, or a flood from anywhere, must not fill the free-plan database (500 MB) before anyone looks.
+Why: a flood from anywhere must not fill the free-plan database (500 MB) before anyone looks. The Visitor ID is the browser's own cookie, so a script that sends a new random one each time is not held by the per-visitor limit; what bounds it is the site-wide 5 000 a minute and 200 000 a day. Past the day's cap the rest of that day's Events, real visitors' and the server's alike, are turned away and counted (accepted: worst case ~50 MB a day instead of ~1.8 GB).
 
 ### Slug timing beyond one batch (accepted residual)
 A batch looks each slug up once (one `tree_view` and one `pin_result` per slug and result), and `accepted` counts known and unknown slugs the same way. Across batches, the time a lookup takes can still differ between a slug that exists and one that doesn't.
-Why accepted: the per-visitor and site-wide limits bound how many guesses a caller gets, and the Tree page itself already answers whether a slug exists.
+Why accepted: the site-wide limits bound how many guesses all callers together get, and the Tree page itself already answers whether a slug exists.
 
 ### Database-trigger Events outside all limits (accepted residual)
 Events the database writes itself (Tree and photo triggers, through the writes the site already limits) skip the per-minute limits and the daily cap.
