@@ -29,9 +29,13 @@ test.afterEach(async () => {
 const pageViews = async (vid: string) => (await capturedEvents(vid)).filter((e) => e.name === 'page_view');
 const clicks = async (vid: string, name: string) => (await capturedEvents(vid)).filter((e) => e.name === name);
 
-/** Nothing recorded for this Visitor ID ever carries any of these strings (a slug, a name, an email…). */
+/** This ticket's own Event names (unlike tree_view/pin_result/scene_*, none of these ever carry a slug). */
+const OWN_EVENTS = ['page_view', 'click_sign_in', 'click_open_demo', 'click_make_own', 'wishlist_open', 'wishlist_result'];
+
+/** Nothing this ticket records for this Visitor ID ever carries any of these strings (a slug, a name, an email…). */
 async function expectNoneOf(vid: string, forbidden: string[]) {
-  const dump = JSON.stringify(await capturedEvents(vid));
+  const own = (await capturedEvents(vid)).filter((e) => OWN_EVENTS.includes(e.name));
+  const dump = JSON.stringify(own);
   for (const value of forbidden) expect(dump, `"${value}" must not appear in any captured Event`).not.toContain(value);
 }
 
