@@ -2,8 +2,8 @@ import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
 import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
 import { laDay } from '../src/dashboard/metrics';
-import { fmtBytes, fmtInt, fmtPct, shortDay } from '../src/components/dashboard/format';
-import type { DemoResult, HealthResult, LandingResult, WindowKey } from '../src/dashboard/types';
+import { fmtBytes, fmtInt, fmtMs, fmtPct, shortDay } from '../src/components/dashboard/format';
+import type { DemoResult, GrowthMoreResult, HealthResult, LandingResult, WindowKey } from '../src/dashboard/types';
 import {
   EVENTS_ARRIVING_NAME,
   EVENTS_BYTES,
@@ -668,6 +668,103 @@ test.describe('健康, from Events', () => {
       await page.goto('/dashboard/landing');
       await expect(page.locator('#visitors').getByText('已有数据')).toBeVisible();
       await expect(page.locator('#visitors').getByText('读不到', { exact: true })).toHaveCount(0);
+    });
+  }
+});
+
+/**
+ * The growth group's 3D scene, PIN, delete and returning-Owner numbers, from
+ * their reading function: the same check as the landing group's, Debug mode
+ * against the real reading path fed by the generator.
+ */
+test.describe('增长 (3D, PIN, deletes, returning Owners), from Events', () => {
+  const banner = (page: Page) => page.getByRole('note', { name: '示例数据' });
+  const ids = ['#scene-failures', '#pin-friction', '#deletions', '#returning-owners'];
+  let growth: GrowthMoreResult;
+  test.beforeAll(async () => {
+    const sample = await debugSnapshotFor(laDay(new Date()));
+    if (sample.readings.growth_more.state !== 'ok') throw new Error('the generator has no growth reading');
+    growth = sample.readings.growth_more.result;
+  });
+
+  async function expectGrowthNumbers(page: Page, window: WindowKey) {
+    for (const id of ids) await expect(page.locator(id).getByText('已有数据'), id).toBeVisible();
+
+    const { all, by_page } = growth.scene[window];
+    const scene = page.locator('#scene-failures');
+    const failed = all.unsupported + all.not_ready;
+    // The headline, not a table cell of the same value.
+    await expect(scene.getByRole('paragraph').first()).toHaveText(fmtPct(all.starts ? failed / all.starts : null, 1));
+    await expect(
+      scene.getByText(
+        all.starts === 0
+          ? '这个窗口里还没有 3D 场景开始加载。'
+          : `${fmtInt(all.starts)} 次开始加载里，${fmtInt(all.unsupported)} 次不支持 WebGL，${fmtInt(all.not_ready)} 次 15 秒内没出图。`,
+      ),
+    ).toBeVisible();
+    await expect(scene.getByRole('definition').nth(0)).toHaveText(fmtMs(all.p50_ms));
+    await expect(scene.getByRole('definition').nth(1)).toHaveText(fmtMs(all.p90_ms));
+    const started = Object.values(by_page).flatMap((devices) => Object.values(devices)).filter((r) => r.starts > 0);
+    await expect(scene.getByRole('row')).toHaveCount(started.length + 1);
+    const ld = by_page.landing.desktop;
+    if (ld.starts > 0) {
+      await expect(scene.getByRole('row').filter({ hasText: '首页' }).filter({ hasText: '电脑' })).toHaveText(
+        `首页电脑${fmtInt(ld.starts)}${fmtInt(ld.unsupported)}${fmtInt(ld.not_ready)}${fmtInt(ld.no_result)}` +
+          `${fmtPct((ld.unsupported + ld.not_ready) / ld.starts, 1)}${fmtMs(ld.p50_ms)}${fmtMs(ld.p90_ms)}`,
+      );
+    }
+
+    const pin = growth.pin[window];
+    const pinCard = page.locator('#pin-friction');
+    await expect(pinCard.getByText(fmtPct(pin.shown ? pin.ok / pin.shown : null, 1), { exact: true })).toBeVisible();
+    await expect(
+      pinCard.getByText(
+        pin.shown === 0
+          ? '这个窗口里还没有人看到 PIN 页。'
+          : `${fmtInt(pin.shown)} 组看到了 PIN 页，${fmtInt(pin.ok)} 组输对了，${fmtInt(pin.locked)} 组触发了锁定。`,
+      ),
+    ).toBeVisible();
+    await expect(pinCard.getByRole('definition')).toHaveText(`${fmtInt(growth.pin_locked_now)}棵（当前）`);
+
+    const d = growth.deletions[window];
+    await expect(page.locator('#deletions').getByRole('definition')).toHaveText([d.soft, d.permanent, d.purge, d.restored].map(fmtInt));
+
+    const back = growth.returning_owners[window];
+    const backCard = page.locator('#returning-owners');
+    await expect(backCard.getByText(fmtPct(back.eligible ? back.returned / back.eligible : null, 1), { exact: true })).toBeVisible();
+  }
+
+  test('Debug mode shows the generator’s numbers and when recording started', async ({ page }) => {
+    await openDashboard(page, '/dashboard/growth?debug=1');
+    await expect(banner(page)).toBeVisible();
+    await expectGrowthNumbers(page, '7d');
+    await page.goto('/dashboard/growth?window=launch&debug=1');
+    await expectGrowthNumbers(page, 'launch');
+    await expect(page.locator('#pin-friction').getByText(`上线以来（${shortDay(growth.recording_start)} 开始记录）`)).toBeVisible();
+  });
+
+  test('without Debug mode the real reading path shows the same numbers, without the banner', async ({ page }) => {
+    const problems = watchForErrors(page);
+    for (const window of ['today', '7d', 'launch'] as const) {
+      await openDashboard(page, `/dashboard/growth?window=${window}`);
+      await expect(banner(page)).toHaveCount(0);
+      await expectGrowthNumbers(page, window);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  for (const [state, reason, what] of [['missing', '迁移未应用', 'not applied yet'], ['error', '读取失败', 'failing']] as const) {
+    test(`a function ${what} marks only its own cards unreadable, never 0`, async ({ page }) => {
+      await failingReadings(page.context(), { growth_more: state });
+      await openDashboard(page, '/dashboard/growth');
+      for (const id of ids) {
+        const card = page.locator(id);
+        await expect(card.getByText('读不到', { exact: true }), id).toBeVisible();
+        await expect(card.getByText(reason === '迁移未应用' ? /迁移未应用/ : /出错了/), id).toBeVisible();
+        await expect(card.getByText(/%|^0$/), id).toHaveCount(0);
+      }
+      // The table-backed cards beside them are untouched.
+      await expect(page.locator('#ceilings').getByText('读不到', { exact: true })).toHaveCount(0);
     });
   }
 });

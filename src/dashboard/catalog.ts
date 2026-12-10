@@ -373,11 +373,15 @@ export const METRICS: readonly MetricDef[] = [
     source: '读取树表和照片表。',
   }),
   metric('sceneLoadFailures', 'growth', '3D 加载失败率', 'scene-failures', {
-    dataState: 'pending',
-    waitsFor: ['scene_start', 'scene_load'],
-    definition: '3D 场景加载失败率：按页面和设备拆分，分母是场景开始加载的次数，分子是加载失败（不支持或超时）的次数；另外给出出图耗时的中位数。',
-    caveats: [],
-    source: '读取场景加载事件（已在记录，这个数还没按记录算出来）。',
+    dataState: 'ready',
+    definition: '3D 场景加载失败率：按页面和设备拆分，分母是场景开始加载的次数，分子是加载失败的次数（不支持 WebGL，或 15 秒内没出图）；另外给出出图耗时的 p50 和 p90。',
+    caveats: [
+      '每次加载有自己的编号，开始和结果按编号对上；开始了却没等到结果的（页面先关了），也算在分母里，单独列出，不算失败。',
+      '出图耗时只算出了图的那些次。',
+      '只看主域名：专属域名上是导入的树。',
+      '"上线以来"从开始记录的那天算起。',
+    ],
+    source: '读取场景开始加载和加载结果的事件，由数据库函数按窗口算好。',
   }),
   metric('visitorsPerDeliveredTree', 'growth', '每棵送达树的访客', 'visitors-per-tree', {
     dataState: 'pending',
@@ -387,18 +391,26 @@ export const METRICS: readonly MetricDef[] = [
     source: '读取浏览事件和复制链接事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('pinFriction', 'growth', 'PIN 摩擦', 'pin-friction', {
-    dataState: 'pending',
-    waitsFor: ['pin_result'],
-    definition: 'PIN 摩擦：以访客和树的组合为单位，看到 PIN 页面的组合中最终输对的比例，以及触发锁定的组合数；另外给出当前被锁定的树数。',
-    caveats: ['锁定的组合多，往往说明 Owner 给错了 PIN，或者没有把 PIN 告诉对方；这些树永远到不了"被送达"这一步。'],
-    source: '读取 PIN 结果事件；当前被锁的树直接读树表（PIN 结果事件已在记录，这个数还没按记录算出来）。',
+    dataState: 'ready',
+    definition: 'PIN 摩擦：以访客和树的组合为单位，看到 PIN 页面的组合中在同一窗口里输对的比例，以及触发锁定的组合数；另外给出当前被锁定的树数。',
+    caveats: [
+      '锁定的组合多，往往说明 Owner 给错了 PIN，或者没有把 PIN 告诉对方；这些树永远到不了"被送达"这一步。',
+      '同一个访客在同一棵树上不管试了几次都只算一组；Owner 自己不算。',
+      '"当前被锁定的树"是现在的状态，不随窗口变：没删的树里，锁定时间还没到的。',
+      '"上线以来"从开始记录的那天算起。',
+    ],
+    source: '读取 PIN 结果事件，由数据库函数按窗口算好；当前被锁的树直接读树表。',
   }),
   metric('deletionSignals', 'growth', '删除信号', 'deletions', {
-    dataState: 'pending',
-    waitsFor: ['tree_deleted', 'tree_restored'],
-    definition: '每天删除、永久删除、恢复的次数。',
-    caveats: ['刚建完就永久删除的次数偏多，往往是体验上的问题。'],
-    source: '读取树的变更事件（已在记录，这个数还没按记录算出来）。',
+    dataState: 'ready',
+    definition: '删除、永久删除、30 天到期清理和恢复的次数。',
+    caveats: [
+      '刚建完就永久删除的次数偏多，往往是体验上的问题。',
+      '直接永久删除只算一次永久删除；先删除、再从已删除的树里永久删除，各算一次。',
+      '删账号时连带删掉的树不算在这四项里。',
+      '"上线以来"从开始记录的那天算起。',
+    ],
+    source: '读取树的变更事件，由数据库函数按窗口算好。',
   }),
   metric('ceilings', 'growth', '触顶', 'ceilings', {
     dataState: 'ready',
@@ -408,11 +420,15 @@ export const METRICS: readonly MetricDef[] = [
     source: '读取树表和照片表。',
   }),
   metric('returningOwners', 'growth', '回访 Owner', 'returning-owners', {
-    dataState: 'pending',
-    waitsFor: ['photo_added', 'copy_link', 'page_view'],
-    definition: '回访 Owner：第一次建树已满 7 天的 Owner 中，在建树当天之外的另一个自然日还有过动作的比例。',
-    caveats: ['不能用最近一次登录时间：那个字段每次都会被覆盖，而登录状态会一直续期，回访的人不一定会再走一次登录流程。'],
-    source: '读取 Owner 侧的浏览和操作事件（已在记录，这个数还没按记录算出来）。',
+    dataState: 'ready',
+    definition: '回访 Owner：第一次建树已满 7 天的 Owner 中，在这个窗口里、建树当天之外的另一个自然日有过 Owner 侧动作（加照片、复制链接、打开自己的页面）的比例。',
+    caveats: [
+      '不能用最近一次登录时间：那个字段每次都会被覆盖，而登录状态会一直续期，回访的人不一定会再走一次登录流程。',
+      '分母是今天为止第一棵树已满 7 天的所有 Owner，不随窗口变；窗口只决定看哪几天有没有回来。',
+      '开始记录之前的动作没有记录，看不到。',
+      '"上线以来"从开始记录的那天算起。',
+    ],
+    source: '读取建树、加照片、复制链接和 Owner 页面的浏览事件，并结合树表，由数据库函数按窗口算好。',
   }),
 ];
 

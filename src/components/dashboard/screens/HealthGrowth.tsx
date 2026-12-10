@@ -5,6 +5,7 @@ import { fmtAmount, fmtBytes, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import Icon from '../Icon';
 import MetricCard from '../MetricCard';
 import { Tier } from '../Screen';
+import GrowthMore from './GrowthMore';
 import HealthEvents from './HealthEvents';
 
 interface Props {
@@ -27,7 +28,7 @@ export function Health({ view, windowLabel, query }: Props) {
   );
 }
 
-/** 增长: the empty-tree rate and ceilings from the tables; the rest waits for events. */
+/** 增长: the empty-tree rate and ceilings from the tables; 3D, PIN, deletes and returning Owners from Events (GrowthMore). */
 export function Growth({ view, windowLabel, query }: Props) {
   const { emptyTrees, ceilings } = view.health;
   return (
@@ -57,7 +58,14 @@ export function Growth({ view, windowLabel, query }: Props) {
           </dl>
         </MetricCard>
       </div>
-      <Rest group="growth" done={['deliveredTrees', 'emptyTreeRate', 'ceilings']} view={view} windowLabel={windowLabel} query={query} />
+      <GrowthMore view={view} windowLabel={windowLabel} query={query} />
+      <Rest
+        group="growth"
+        done={['deliveredTrees', 'emptyTreeRate', 'ceilings', 'sceneLoadFailures', 'pinFriction', 'deletionSignals', 'returningOwners']}
+        view={view}
+        windowLabel={windowLabel}
+        query={query}
+      />
     </>
   );
 }

@@ -18,6 +18,12 @@ export function fmtInt(n: number): string {
   return INT.format(n);
 }
 
+/** 640 → "640 ms", 2350 → "2.4 s"; null → "—". */
+export function fmtMs(ms: number | null): string {
+  if (ms === null) return '—';
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
 /** 0.823 → "82%"; null → "—". */
 export function fmtPct(ratio: number | null, digits = 0): string {
   if (ratio === null || !Number.isFinite(ratio)) return '—';
