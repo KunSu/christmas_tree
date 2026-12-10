@@ -56,7 +56,7 @@ export default function Screen({
             {WINDOW_KEYS.map((key) => (
               <Link
                 key={key}
-                href={windowHref(pathname, key)}
+                href={windowHref(pathname, key, false)}
                 aria-current={key === window ? 'true' : undefined}
                 scroll={false}
                 className={[

@@ -3,7 +3,8 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { GROUPS, METRICS } from '../../dashboard/catalog';
-import { groupHref, windowQuery } from './href';
+import { isDebugParam } from '../../dashboard/route';
+import { dashboardQuery, groupHref } from './href';
 
 interface Item {
   id: string;
@@ -46,7 +47,8 @@ export default function SearchDialog({ open, onClose }: { open: boolean; onClose
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  const query = windowQuery(useSearchParams().get('window'));
+  const searchParams = useSearchParams();
+  const query = dashboardQuery({ window: searchParams.get('window'), debug: isDebugParam(searchParams.get('debug')) });
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const deferred = useDeferredValue(text);

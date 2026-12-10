@@ -7,3 +7,11 @@
  */
 export const DASHBOARD_ROUTE = '/site-dashboard';
 export const DASHBOARD_OPEN_HEADER = 'x-dashboard-open';
+
+/** Debug mode's switch in the address, `?debug=1`; any other value is off. */
+export const DEBUG_PARAM = 'debug';
+export const DEBUG_ON = '1';
+
+export function isDebugParam(raw: string | string[] | null | undefined): boolean {
+  return (Array.isArray(raw) ? raw[0] : raw) === DEBUG_ON;
+}

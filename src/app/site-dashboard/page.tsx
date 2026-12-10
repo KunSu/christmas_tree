@@ -2,7 +2,7 @@ import { GROUPS } from '../../dashboard/catalog';
 import { requireDashboardOwner } from '../../dashboard/gate';
 import { parseWindow } from '../../dashboard/metrics';
 import { WINDOW_LABEL } from '../../components/dashboard/format';
-import { windowQuery } from '../../components/dashboard/href';
+import { dashboardQuery } from '../../components/dashboard/href';
 import Screen, { LoadProblem } from '../../components/dashboard/Screen';
 import Overview from '../../components/dashboard/screens/Overview';
 import { dashboardView } from './view';
@@ -17,7 +17,7 @@ export default async function DashboardOverviewPage({
   const window = parseWindow((await searchParams).window);
   const result = await dashboardView(owner, window);
   const group = GROUPS[0];
-  const query = windowQuery(window);
+  const query = dashboardQuery({ window, debug: false });
 
   if (result.state !== 'ok') {
     return (

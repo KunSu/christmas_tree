@@ -3,7 +3,7 @@ import { groupBySlug, type GroupKey } from '../../../dashboard/catalog';
 import { requireDashboardOwner } from '../../../dashboard/gate';
 import { parseWindow } from '../../../dashboard/metrics';
 import { WINDOW_LABEL } from '../../../components/dashboard/format';
-import { windowQuery } from '../../../components/dashboard/href';
+import { dashboardQuery } from '../../../components/dashboard/href';
 import Screen, { LoadProblem } from '../../../components/dashboard/Screen';
 import { Definitions, Events } from '../../../components/dashboard/screens/Catalog';
 import Funnel from '../../../components/dashboard/screens/Funnel';
@@ -36,7 +36,7 @@ export default async function DashboardGroupPage({
   if (!group || group.key === 'overview') notFound();
 
   const window = parseWindow(sp.window);
-  const query = windowQuery(window);
+  const query = dashboardQuery({ window, debug: false });
   const windowLabel = WINDOW_LABEL[window];
   const lead = LEADS[group.key];
 
