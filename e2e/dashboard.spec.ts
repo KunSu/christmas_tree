@@ -173,6 +173,23 @@ test.describe('the allowlisted account', () => {
     await expect(dialog).toBeHidden();
   });
 
+  test('⌘K: Enter right after typing goes to the first match of what was typed, before the list catches up', async ({ page }) => {
+    await openDashboard(page, '/dashboard');
+    for (const [typed, url] of [['记录接入', /\/dashboard\/events$/], ['指标定义', /\/dashboard\/definitions$/]] as const) {
+      await page.keyboard.press('ControlOrMeta+k');
+      const box = page.getByRole('dialog', { name: '搜索指标' }).getByRole('combobox', { name: '指标名称' });
+      await expect(box).toBeFocused();
+      // The text and Enter in the same moment: the list shown has not been filtered yet
+      // (on a slow machine, or for a fast typist, it lags behind the text).
+      await box.evaluate((el: HTMLInputElement, text) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, text);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      }, typed);
+      await expect(page).toHaveURL(url);
+    }
+  });
+
   test('the theme switches and stays switched after a reload', async ({ page }) => {
     await openDashboard(page, '/dashboard');
     const root = page.locator(`#${DASHBOARD_ROOT_ID}`);

@@ -42,6 +42,12 @@ const ITEMS: readonly Item[] = [
   }),
 ];
 
+/** The items whose name matches the text; all of them for none. */
+function matching(text: string): readonly Item[] {
+  const needle = text.trim().toLowerCase();
+  return needle ? ITEMS.filter((item) => item.haystack.includes(needle)) : ITEMS;
+}
+
 /** ⌘K: jump to any group or metric by name. */
 export default function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -64,8 +70,8 @@ export default function SearchDialog({ open, onClose }: { open: boolean; onClose
     if (!open && el.open) el.close();
   }, [open]);
 
-  const needle = deferred.trim().toLowerCase();
-  const results = needle ? ITEMS.filter((item) => item.haystack.includes(needle)) : ITEMS;
+  // The list shown follows the text a little behind (useDeferredValue).
+  const results = matching(deferred);
   const current = Math.min(active, Math.max(0, results.length - 1));
 
   const choose = (item: Item | undefined) => {
@@ -117,7 +123,9 @@ export default function SearchDialog({ open, onClose }: { open: boolean; onClose
               setActive((current - 1 + results.length) % Math.max(1, results.length));
             } else if (e.key === 'Enter') {
               e.preventDefault();
-              choose(results[current]);
+              // Enter acts on what was typed: while the list shown still lags behind it,
+              // the first match of the text (typing resets the highlight to the first).
+              choose(deferred === text ? results[current] : matching(text)[0]);
             }
           }}
           placeholder="搜索指标或分组，例如 容量、空树、名单"
