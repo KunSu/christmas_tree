@@ -24,6 +24,7 @@ select tests.throws('service_role cannot call the shared rules either (only the 
 \set gone_internal '''21212121-0000-4000-b000-0000000000b1'''
 \set gone_test     '''21212121-0000-4000-b000-0000000000b2'''
 \set gone_real     '''21212121-0000-4000-b000-0000000000b3'''
+\set gone_early    '''21212121-0000-4000-b000-0000000000b4'''
 
 insert into auth.users (id, email, aud, role) values
   (:internal, 'counted-internal@example.test', 'authenticated', 'authenticated'),
@@ -56,11 +57,13 @@ select id as t_importers_other from tests.trees where label = 'importers_other' 
 -- Only the Events seeded below (the trees' own tree_created rows go too).
 delete from christmas_tree.events;
 
--- The hard-deleted Trees are known only from their tree_created Event.
-insert into christmas_tree.events (name, ts, source, tree_id, user_id, is_test) values
-  ('tree_created', now() - interval '20 days', 'db', :gone_internal, :internal, false),
-  ('tree_created', now() - interval '20 days', 'db', :gone_test, '21212121-0000-4000-a000-0000000000ff', true),
-  ('tree_created', now() - interval '20 days', 'db', :gone_real, :user_b, false);
+-- The hard-deleted Trees are known only from their tree_created Event, or, for one
+-- made before recording started (an Internal account's), from its tree_deleted Event.
+insert into christmas_tree.events (name, ts, source, tree_id, user_id, is_test, props) values
+  ('tree_created', now() - interval '20 days', 'db', :gone_internal, :internal, false, '{}'),
+  ('tree_created', now() - interval '20 days', 'db', :gone_test, '21212121-0000-4000-a000-0000000000ff', true, '{}'),
+  ('tree_created', now() - interval '20 days', 'db', :gone_real, :user_b, false, '{}'),
+  ('tree_deleted', now() - interval '10 days', 'db', :gone_early, :internal, false, '{"mode": "permanent"}');
 
 -- One Event per rule; props.t names it.
 insert into christmas_tree.events (name, ts, source, visitor_id, user_id, tree_id, props, env, domain_kind, is_test, is_bot, is_internal) values
@@ -72,6 +75,7 @@ insert into christmas_tree.events (name, ts, source, visitor_id, user_id, tree_i
   ('tree_view',   now() - interval '1 day', 'browser', null, null, :'t_importers_other', '{"t":"Demo Owner other tree"}', 'production', 'main', false, false, false),
   ('tree_view',   now() - interval '1 day', 'browser', null, null, :gone_internal,     '{"t":"hard-deleted internal tree"}', 'production', 'main', false, false, false),
   ('tree_view',   now() - interval '1 day', 'browser', null, null, :gone_test,         '{"t":"hard-deleted test tree"}', 'production', 'main', false, false, false),
+  ('tree_view',   now() - interval '1 day', 'browser', null, null, :gone_early,        '{"t":"hard-deleted internal tree made before recording"}', 'production', 'main', false, false, false),
   ('page_view',   now() - interval '1 day', 'browser', gen_random_uuid(), null, null,  '{"t":"real view"}', 'production', 'main', false, false, false),
   ('page_view',   now() - interval '1 day', 'browser', gen_random_uuid(), null, null,  '{"t":"test view"}', 'production', 'main', true, false, false),
   ('page_view',   now() - interval '1 day', 'browser', gen_random_uuid(), null, null,  '{"t":"bot view"}', 'production', 'main', false, true, false),

@@ -15,8 +15,10 @@
 --     no internal tag;
 --   - no Event on an excluded Tree (`_dashboard_excluded_trees`): one an
 --     excluded account owns, read from the Tree or, once the Tree is
---     hard-deleted, from its tree_created Event (a tree_created tagged is_test
---     excludes its Tree too, for a test account that is gone).
+--     hard-deleted, from its tree_created or tree_deleted Event (both carry
+--     the Owner; a Tree made before recording started has only the second);
+--     one of them tagged is_test excludes its Tree too, for a test account
+--     that is gone.
 -- The imported Trees' Owner is told apart without naming any Tree: create_tree
 -- always makes a 10-character slug, and only the import script writes others.
 --
@@ -59,7 +61,7 @@ as $$
   select t.id from christmas_tree.trees t where t.owner_id in (select a from excluded)
   union
   select e.tree_id from christmas_tree.events e
-   where e.source = 'db' and e.name = 'tree_created' and e.tree_id is not null
+   where e.source = 'db' and e.name in ('tree_created', 'tree_deleted') and e.tree_id is not null
      and (e.is_test or e.user_id in (select a from excluded));
 $$;
 
