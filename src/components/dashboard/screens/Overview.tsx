@@ -193,13 +193,17 @@ function headline(key: GroupKey, view: DashboardView, windowLabel: string): Head
         status: statusOf(key),
       };
     }
-    case 'funnel':
+    case 'funnel': {
+      const { funnel } = view;
+      if (funnel.state === 'unreadable') return { value: null, caption: `读不到（${funnel.reason}）`, state: 'ready', status: statusOf(key) };
+      const [arrived, , signedUp] = funnel.paths.all;
       return {
-        value: fmtInt(view.funnel.totals.signedUp),
-        caption: `人注册（${windowLabel}）· 建树 ${fmtPct(ratio(view.funnel.totals.madeFirstTree, view.funnel.totals.signedUp))}`,
+        value: fmtInt(arrived.people),
+        caption: `人到达首页（${eventWindowLabel(view.window, funnel.recordingStart)}）· 注册 ${fmtPct(ratio(signedUp.people, arrived.people), 1)}`,
         state: 'ready',
         status: statusOf(key),
       };
+    }
     case 'health': {
       const readable = view.health.capacity.filter((c) => c.ratio !== null);
       const top = readable.reduce<(typeof readable)[number] | null>((max, c) => (max === null || c.ratio! > max.ratio! ? c : max), null);

@@ -42,7 +42,7 @@ function listAllUsers(admin: SupabaseClient): Promise<UserRow[]> {
   return pageByNumber(async (page, perPage) => {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
     if (error) throw new Error(error.message);
-    return (data.users ?? []).map((u) => ({ id: u.id, email: u.email ?? null, createdAt: u.created_at }));
+    return (data.users ?? []).map((u) => ({ id: u.id, email: u.email ?? null }));
   });
 }
 
@@ -137,7 +137,6 @@ interface TreeRaw {
 
 interface PhotoRaw {
   tree_id: string;
-  created_at: string;
 }
 
 /** Reads everything the Dashboard needs, server-side, with the secret key. */
@@ -179,7 +178,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
       pageAll<PhotoRaw>((from, to) =>
         db()
           .from('photos')
-          .select('tree_id,created_at,trees!inner()')
+          .select('tree_id,trees!inner()')
           .not('trees.slug', 'in', importedList)
           .order('id')
           .range(from, to) as unknown as PromiseLike<{ data: PhotoRaw[] | null; error: PostgrestError | null }>,
@@ -208,7 +207,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
       deletedAt: r.deleted_at,
       purgeClaimedAt: r.purge_claimed_at,
     }));
-    const photos: PhotoRow[] = photosRaw.map((r) => ({ treeId: r.tree_id, createdAt: r.created_at }));
+    const photos: PhotoRow[] = photosRaw.map((r) => ({ treeId: r.tree_id }));
 
     const snapshot: DashboardSnapshot = {
       wishlist,

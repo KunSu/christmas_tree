@@ -91,11 +91,10 @@ export const TREES: readonly DashboardFixtureTree[] = [
 
 export interface DashboardFixturePhoto {
   tree_id: string;
-  created_at: string;
 }
 
 export const PHOTOS: readonly DashboardFixturePhoto[] = [
-  { tree_id: TREE_OLD_WITH_PHOTO, created_at: new Date(Date.now() - 8 * DAY).toISOString() },
+  { tree_id: TREE_OLD_WITH_PHOTO },
 ];
 
 /** Every photo row on the site, imported trees included: what the 1500 limit counts. 1200 / 1500 = 80%. */
@@ -203,7 +202,7 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 export const DASHBOARD_READS = {
   wishlist: { select: 'first_name,last_name,email,country,created_at', order: 'id.asc' },
   trees: { select: 'id,owner_id,created_at,deleted_at,purge_claimed_at', slug: 'not.in.(demo,minnie,rose)', order: 'id.asc' },
-  photos: { select: 'tree_id,created_at,trees!inner()', 'trees.slug': 'not.in.(demo,minnie,rose)', order: 'id.asc' },
+  photos: { select: 'tree_id,trees!inner()', 'trees.slug': 'not.in.(demo,minnie,rose)', order: 'id.asc' },
 } as const;
 
 /** Paging parameters `.range()` adds on top of a read. */

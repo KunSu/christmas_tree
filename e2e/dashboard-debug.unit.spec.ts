@@ -41,9 +41,7 @@ test('nothing happens after the LA day it was made for', async () => {
   const end = Date.parse('2026-12-11T08:00:00Z');
   const times = [
     ...snapshot.wishlist.map((r) => r.createdAt),
-    ...snapshot.users.map((u) => u.createdAt),
     ...snapshot.trees.flatMap((t) => [t.createdAt, t.deletedAt, t.purgeClaimedAt]),
-    ...snapshot.photos.map((p) => p.createdAt),
   ].filter((t): t is string => t !== null);
   for (const t of times) expect(Date.parse(t)).toBeLessThan(end);
 });
@@ -75,10 +73,6 @@ test('the screens that already have data have plenty to show', async () => {
   expect(v.health.emptyTrees.empty).toBeGreaterThan(0);
   expect(v.health.ceilings.treesAtPhotoLimit).toBeGreaterThan(0);
   expect(v.health.ceilings.ownersAtTreeLimit).toBeGreaterThan(0);
-  // A funnel cohort still inside its 7 days.
-  expect(v.funnel.cohorts.some((c) => c.inProgress && c.signedUp > 0)).toBe(true);
-  expect(v.funnel.totals.madeFirstTree).toBeGreaterThan(0);
-  expect(v.funnel.totals.addedFirstPhoto).toBeGreaterThan(0);
   // Every Event name is arriving, some were turned away.
   expect(v.events.perName.every((e) => e.arriving)).toBe(true);
   expect(v.events.turnedAway.length).toBeGreaterThan(0);
@@ -251,4 +245,49 @@ test('the Delivered trees sample reads like the database would answer it', async
   // A busy December a year ago.
   const busiest = delivered.delivered_daily.reduce((a, b) => ((b.count ?? 0) > (a.count ?? 0) ? b : a));
   expect(busiest.day.slice(5, 7)).toBe('12');
+});
+
+test('the funnel sample follows the landing sample\'s visitors, the way the database would count them', async () => {
+  const day = '2026-12-10';
+  const { readings } = await debugSnapshotFor(day);
+  if (readings.funnel.state !== 'ok' || readings.landing.state !== 'ok') throw new Error('no funnel or landing reading');
+  const funnel = readings.funnel.result;
+  const landing = readings.landing.result;
+  expect(funnel.recording_start).toBe(landing.recording_start);
+
+  const STEPS = ['clicked_sign_in', 'signed_up', 'first_tree', 'first_photo', 'delivered'] as const;
+  for (const w of ['today', '7d', 'launch'] as const) {
+    const { all, straight, via_demo } = funnel.steps[w];
+    // The same people as the landing screen's signed-out visitors.
+    expect(all.arrived, w).toBe(landing.visitors[w].signed_out);
+    expect(straight.arrived + via_demo.arrived, w).toBe(all.arrived);
+    let before = all.arrived;
+    for (const step of STEPS) {
+      expect(straight[step].people + via_demo[step].people, `${w} ${step}`).toBe(all[step].people);
+      expect(all[step].people, `${w} ${step}`).toBeLessThanOrEqual(before);
+      before = all[step].people;
+      if (all[step].people === 0) expect(all[step].median_seconds, `${w} ${step}`).toBeNull();
+      else expect(all[step].median_seconds, `${w} ${step}`).toBeGreaterThanOrEqual(0);
+    }
+    // The groups add up to the steps.
+    const cohorts = funnel.cohorts[w];
+    expect(cohorts.reduce((n, c) => n + c.arrived, 0), w).toBe(all.arrived);
+    for (const step of STEPS) expect(cohorts.reduce((n, c) => n + c[step], 0), `${w} ${step}`).toBe(all[step].people);
+    expect(cohorts.map((c) => c.day), w).toEqual([...cohorts.map((c) => c.day)].sort());
+    expect(funnel.copied_link[w].first_trees, w).toBe(all.first_tree.people);
+    expect(funnel.copied_link[w].copied, w).toBeLessThanOrEqual(funnel.copied_link[w].first_trees);
+  }
+
+  // Since recording started: someone at every step, on both paths, and some links copied.
+  const launch = funnel.steps.launch;
+  for (const step of STEPS) {
+    expect(launch.straight[step].people, step).toBeGreaterThan(0);
+    expect(launch.via_demo[step].people, step).toBeGreaterThan(0);
+  }
+  expect(funnel.copied_link.launch.copied).toBeGreaterThan(0);
+  // The last 7 days' groups are in progress, older ones final; one in progress has signed up.
+  const groups = funnel.cohorts.launch;
+  expect(groups.filter((c) => c.in_progress).map((c) => c.day)).toEqual(groups.filter((c) => c.day >= '2026-12-03').map((c) => c.day));
+  expect(groups.some((c) => c.in_progress && c.signed_up > 0)).toBe(true);
+  expect(groups.some((c) => !c.in_progress)).toBe(true);
 });

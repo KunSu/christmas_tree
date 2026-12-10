@@ -5,6 +5,10 @@ import type {
   DashboardSnapshot,
   DeliveredResult,
   DemoResult,
+  FunnelCohort,
+  FunnelPath,
+  FunnelPathKey,
+  FunnelResult,
   EventsSummaryReading,
   GrowthMoreResult,
   HealthResult,
@@ -201,7 +205,7 @@ function accountsOf(today: string): Pick<DashboardSnapshot, 'users' | 'trees' | 
     const count = rng() < 0.03 ? TREE_PHOTO_LIMIT : int(rng, 1, 3);
     let at = createdAt + (0.05 + rng() ** 2 * 30) * HOUR;
     for (let k = 0; k < count && at <= cutoff && photos.length < PHOTO_BUDGET; k++) {
-      photos.push({ treeId: id, createdAt: iso(at) });
+      photos.push({ treeId: id });
       at += rng() * 48 * HOUR;
     }
   };
@@ -211,9 +215,9 @@ function accountsOf(today: string): Pick<DashboardSnapshot, 'users' | 'trees' | 
       const n = users.length + 1;
       const id = debugId('a', n);
       const signedUpAt = timeOn(rng, day, today);
-      users.push({ id, email: `owner-${pad4(n)}@${DEBUG_DOMAIN}`, createdAt: iso(signedUpAt) });
+      users.push({ id, email: `owner-${pad4(n)}@${DEBUG_DOMAIN}` });
 
-      // Most make a first Tree soon, some only after their 7 days; a few make a second and a third.
+      // Most make a first Tree, some long after signing up; a few make a second and a third.
       if (rng() >= 0.62) continue;
       const firstAt = signedUpAt + (0.1 + rng() ** 2 * 200) * HOUR;
       addTree(id, firstAt);
@@ -720,6 +724,132 @@ function deliveredOf(today: string): DeliveredResult {
   };
 }
 
+interface Journey {
+  /** The first landing view of each LA day the visitor came, oldest first. */
+  visits: { day: string; at: number }[];
+  /** Sign-in clicks, oldest first. */
+  clicks: number[];
+  /** "Make your own tree" on the Demo tree, or null. */
+  demoAt: number | null;
+  signUpAt: number | null;
+  treeAt: number | null;
+  photoAt: number | null;
+  copiedAt: number | null;
+  /** The first view by someone other than the Owner, cut to the hour as tree views are stored. */
+  openedAt: number | null;
+}
+
+/**
+ * 新树主转化: the landing sample's signed-out visitors (the same people, on
+ * the same days, with the same sign-in clicks) followed through the funnel,
+ * as Events would have them, counted the way `dashboard_funnel()` counts.
+ * About half of those who click make a new account, most of those a first
+ * Tree, most of those a photo, and most of those Trees are opened; some came
+ * through the Demo tree first. Nothing after 01:00 today has happened, so the
+ * last 7 days' groups are still in progress. Draws only from its own stream.
+ */
+function funnelOf(today: string, landing: LandingRows): FunnelResult {
+  const rng = streamFor(today, 'funnel');
+  const cutoff = cutoffOf(today);
+  const happened = (at: number | null) => (at !== null && at <= cutoff ? at : null);
+
+  const journeys = new Map<number, Journey>();
+  for (const v of landing.views) {
+    if (v.signedIn) continue;
+    const j = journeys.get(v.visitor) ?? { visits: [], clicks: [], demoAt: null, signUpAt: null, treeAt: null, photoAt: null, copiedAt: null, openedAt: null };
+    if (!j.visits.some((x) => x.day === v.day)) j.visits.push({ day: v.day, at: timeOn(rng, v.day, today) });
+    journeys.set(v.visitor, j);
+  }
+  for (const c of landing.clicks) {
+    const j = journeys.get(c.visitor)!;
+    const visit = j.visits.find((x) => x.day === c.day)!;
+    const at = happened(visit.at + int(rng, 1, 20) * MINUTE);
+    if (at !== null) j.clicks.push(at);
+  }
+  for (const j of journeys.values()) {
+    j.clicks.sort((a, b) => a - b);
+    if (rng() < 0.1) j.demoAt = j.visits[0].at - int(rng, 1, 10) * MINUTE;
+    if (j.clicks.length === 0 || rng() >= 0.55) continue;
+    j.signUpAt = happened(j.clicks[0] + int(rng, 1, 6) * MINUTE);
+    if (j.signUpAt === null || rng() >= 0.7) continue;
+    j.treeAt = happened(j.signUpAt + (0.05 + rng() ** 2 * 200) * HOUR);
+    if (j.treeAt === null) continue;
+    j.photoAt = rng() < 0.8 ? happened(j.treeAt + (0.05 + rng() ** 2 * 30) * HOUR) : null;
+    j.copiedAt = rng() < 0.7 ? happened(j.treeAt + (0.1 + rng() ** 2 * 40) * HOUR) : null;
+    if (rng() < 0.75) j.openedAt = happened(Math.floor(((j.photoAt ?? j.treeAt) + (0.2 + rng() ** 3 * 150) * HOUR) / HOUR) * HOUR);
+  }
+
+  const seconds = (from: number, to: number) => Math.max(0, (to - from) / 1000);
+  type Step = Exclude<keyof FunnelPath, 'arrived'>;
+  const STEPS: readonly Step[] = ['clicked_sign_in', 'signed_up', 'first_tree', 'first_photo', 'delivered'];
+  /** Each visitor arriving in the window, with the time of each step they reached (in order, within 7 days). */
+  const reachedIn = (inWindow: (day: string) => boolean) => {
+    const rows: { day: string; viaDemo: boolean; copied: boolean; times: (number | null)[] }[] = [];
+    for (const j of journeys.values()) {
+      const arrival = j.visits.find((x) => inWindow(x.day));
+      if (!arrival) continue;
+      const until = arrival.at + 7 * DAY;
+      const within = (at: number | null, after: number | null) => (after !== null && at !== null && at >= after && at <= until ? at : null);
+      const clicked = j.clicks.find((c) => c >= arrival.at && c <= until) ?? null;
+      const signedUp = within(j.signUpAt, clicked);
+      const tree = within(j.treeAt, signedUp);
+      const photo = tree !== null && j.photoAt !== null && j.photoAt <= until ? j.photoAt : null;
+      const delivered = photo !== null && j.openedAt !== null && j.openedAt <= until ? j.openedAt : null;
+      rows.push({
+        day: arrival.day,
+        viaDemo: j.demoAt !== null && j.demoAt <= arrival.at,
+        copied: within(j.copiedAt, tree) !== null,
+        times: [arrival.at, clicked, signedUp, tree, photo, delivered],
+      });
+    }
+    return rows;
+  };
+  const pathOf = (rows: ReturnType<typeof reachedIn>): FunnelPath => {
+    const path = { arrived: rows.length } as FunnelPath;
+    STEPS.forEach((step, i) => {
+      const reached = rows.filter((r) => r.times[i + 1] !== null);
+      path[step] = { people: reached.length, median_seconds: median(reached.map((r) => seconds(r.times[i]!, r.times[i + 1]!))) };
+    });
+    return path;
+  };
+  const PATHS: readonly FunnelPathKey[] = ['all', 'straight', 'via_demo'];
+  const inProgressFrom = addDays(today, -7);
+
+  return {
+    recording_start: debugRecordingStart(today),
+    steps: perWindow(today, (inWindow) => {
+      const rows = reachedIn(inWindow);
+      const of = (key: FunnelPathKey) => rows.filter((r) => key === 'all' || (key === 'via_demo') === r.viaDemo);
+      return Object.fromEntries(PATHS.map((key) => [key, pathOf(of(key))])) as Record<FunnelPathKey, FunnelPath>;
+    }),
+    cohorts: perWindow(today, (inWindow) => {
+      const byDay = new Map<string, FunnelCohort>();
+      for (const r of reachedIn(inWindow)) {
+        const c = byDay.get(r.day) ?? {
+          day: r.day,
+          arrived: 0,
+          clicked_sign_in: 0,
+          signed_up: 0,
+          first_tree: 0,
+          first_photo: 0,
+          delivered: 0,
+          in_progress: r.day >= inProgressFrom,
+        };
+        c.arrived += 1;
+        STEPS.forEach((step, i) => {
+          if (r.times[i + 1] !== null) c[step] += 1;
+        });
+        byDay.set(r.day, c);
+      }
+      return [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
+    }),
+    copied_link: perWindow(today, (inWindow) => {
+      const firstTrees = reachedIn(inWindow).filter((r) => r.times[3] !== null);
+      return { first_trees: firstTrees.length, copied: firstTrees.filter((r) => r.copied).length };
+    }),
+  };
+}
+
 /**
  * Every reading function's result for one LA day, as the database would
  * answer it: what Debug mode shows, and what the test-only fetch hook answers
@@ -727,7 +857,7 @@ function deliveredOf(today: string): DeliveredResult {
  */
 export function debugReadings(today: string): ReadingResults {
   const landing = landingRowsOf(today);
-  return { landing: landingOf(today, landing), demo: demoOf(today, landing), health: healthOf(today), growth_more: growthMoreOf(today), delivered: deliveredOf(today) };
+  return { landing: landingOf(today, landing), demo: demoOf(today, landing), health: healthOf(today), growth_more: growthMoreOf(today), delivered: deliveredOf(today), funnel: funnelOf(today, landing) };
 }
 
 // ---------------------------------------------------------------- the snapshot

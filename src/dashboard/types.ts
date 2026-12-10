@@ -28,7 +28,6 @@ export interface UserRow {
   id: string;
   /** Used only to recognise the automated tests' throwaway accounts; never shown. */
   email: string | null;
-  createdAt: string;
 }
 
 /** Trees made through the product: the imported ones are filtered out in the query. */
@@ -44,7 +43,6 @@ export interface TreeRow {
 /** Photos of the trees in `trees` only. */
 export interface PhotoRow {
   treeId: string;
-  createdAt: string;
 }
 
 export type SizesReading =
@@ -227,6 +225,57 @@ export interface DeliveredResult {
   delivered_daily: SeriesDay[];
 }
 
+/** One funnel step: people who reached it, and the median seconds since the step before (null without any). */
+export interface FunnelStep {
+  people: number;
+  median_seconds: number | null;
+}
+
+/** The six steps of one path, from arriving on the landing page to the first Tree Delivered. */
+export interface FunnelPath {
+  /** Signed-out Visitor IDs whose first landing view in the window was that day. */
+  arrived: number;
+  clicked_sign_in: FunnelStep;
+  /** Signed in to an account this sign-in created. */
+  signed_up: FunnelStep;
+  /** That account's first Tree. */
+  first_tree: FunnelStep;
+  /** That Tree's first photo. */
+  first_photo: FunnelStep;
+  /** That Tree Delivered, by the north star's rule. */
+  delivered: FunnelStep;
+}
+
+/** straight: to the landing page; via_demo: clicked "Make your own tree" on the Demo tree before arriving. */
+export type FunnelPathKey = 'all' | 'straight' | 'via_demo';
+
+/** The people who arrived on one LA day, with each step they reached within their 7 days. */
+export interface FunnelCohort {
+  day: string;
+  arrived: number;
+  clicked_sign_in: number;
+  signed_up: number;
+  first_tree: number;
+  first_photo: number;
+  delivered: number;
+  /** Younger than 7 full days: not final. */
+  in_progress: boolean;
+}
+
+/**
+ * `christmas_tree.dashboard_funnel(p_today, p_internal_ids)`: the new-Owner
+ * funnel. Every step counts within 7 days of arriving, after the step before.
+ */
+export interface FunnelResult {
+  /** First recorded LA day, YYYY-MM-DD. */
+  recording_start: string;
+  steps: Windowed<Record<FunnelPathKey, FunnelPath>>;
+  /** Oldest first; only days someone arrived. */
+  cohorts: Windowed<FunnelCohort[]>;
+  /** first_trees: step 4's people; copied: those whose link was copied within the same 7 days. */
+  copied_link: Windowed<{ first_trees: number; copied: number }>;
+}
+
 /** Every reading function's result, by Dashboard group. A new function adds its key here. */
 export interface ReadingResults {
   landing: LandingResult;
@@ -234,6 +283,7 @@ export interface ReadingResults {
   health: HealthResult;
   growth_more: GrowthMoreResult;
   delivered: DeliveredResult;
+  funnel: FunnelResult;
 }
 
 export type ReadingKey = keyof ReadingResults;
@@ -356,16 +406,6 @@ export interface EventsView {
   unreadableReason?: string;
 }
 
-export interface FunnelCohort {
-  /** Sign-up LA day. */
-  day: string;
-  signedUp: number;
-  madeFirstTree: number;
-  addedFirstPhoto: number;
-  /** Younger than 7 days: not final. */
-  inProgress: boolean;
-}
-
 /** Why a reading function's numbers are not shown. */
 export type UnreadableReason = '迁移未应用' | '读取失败';
 
@@ -474,6 +514,36 @@ export interface DeliveredView {
   deliveredDaily: SeriesDay[];
 }
 
+/** One funnel step for the screen. */
+export interface FunnelStepView {
+  metric: MetricKey;
+  people: number;
+  /** people / the step before's people; null on the first step or when nobody reached the one before. */
+  conversion: number | null;
+  /** Median hours since the step before; null on the first step or when nobody reached this one. */
+  medianHours: number | null;
+}
+
+export interface FunnelView {
+  /** 'launch' (上线以来) starts here for these numbers. */
+  recordingStart: string;
+  /** The six steps in order, for everyone and per path. */
+  paths: { all: FunnelStepView[]; straight: FunnelStepView[]; viaDemo: FunnelStepView[] };
+  /** By arrival day, oldest first. */
+  cohorts: {
+    day: string;
+    arrived: number;
+    clickedSignIn: number;
+    signedUp: number;
+    firstTree: number;
+    firstPhoto: number;
+    delivered: number;
+    inProgress: boolean;
+  }[];
+  /** rate = copied / firstTrees, null without a first Tree. */
+  copiedLink: { firstTrees: number; copied: number; rate: number | null };
+}
+
 export interface DashboardView {
   window: WindowKey;
   /** ISO timestamp of `now`. */
@@ -520,15 +590,8 @@ export interface DashboardView {
     };
   };
 
-  funnel: {
-    /** Cohorts whose sign-up day is inside the window, oldest first. */
-    cohorts: FunnelCohort[];
-    totals: { signedUp: number; madeFirstTree: number; addedFirstPhoto: number };
-    /** Median hours from sign-up to first tree, over users who made one within 7 days. */
-    medianHoursToFirstTree: number | null;
-    /** Median hours from that tree's creation to its first photo. */
-    medianHoursToFirstPhoto: number | null;
-  };
+  /** 新树主转化, from `dashboard_funnel()`. */
+  funnel: Readable<FunnelView>;
 
   /** Not affected by the window: always the last 7 (by_name) and 30 (turned_away) days. */
   events: EventsView;

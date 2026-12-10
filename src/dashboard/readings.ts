@@ -15,6 +15,10 @@
 import type {
   DeliveredResult,
   DemoResult,
+  FunnelCohort,
+  FunnelPath,
+  FunnelResult,
+  FunnelStep,
   GrowthMoreResult,
   HealthResult,
   LandingResult,
@@ -32,6 +36,7 @@ export const READING_FUNCTIONS: { readonly [K in ReadingKey]: string } = {
   health: 'dashboard_health',
   growth_more: 'dashboard_growth_more',
   delivered: 'dashboard_delivered',
+  funnel: 'dashboard_funnel',
 };
 
 export const READING_KEYS = Object.keys(READING_FUNCTIONS) as ReadingKey[];
@@ -199,6 +204,35 @@ const isDelivered = shape<DeliveredResult>({
   delivered_daily: isSeries,
 });
 
+const isFunnelStep = shape<FunnelStep>({ people: isCount, median_seconds: isMedian });
+
+const isFunnelPath = shape<FunnelPath>({
+  arrived: isCount,
+  clicked_sign_in: isFunnelStep,
+  signed_up: isFunnelStep,
+  first_tree: isFunnelStep,
+  first_photo: isFunnelStep,
+  delivered: isFunnelStep,
+});
+
+const isFunnelCohort = shape<FunnelCohort>({
+  day: isDay,
+  arrived: isCount,
+  clicked_sign_in: isCount,
+  signed_up: isCount,
+  first_tree: isCount,
+  first_photo: isCount,
+  delivered: isCount,
+  in_progress: isBoolean,
+});
+
+const isFunnel = shape<FunnelResult>({
+  recording_start: isDay,
+  steps: windowed(shape<FunnelResult['steps']['today']>({ all: isFunnelPath, straight: isFunnelPath, via_demo: isFunnelPath })),
+  cohorts: windowed((v) => Array.isArray(v) && v.every(isFunnelCohort)),
+  copied_link: windowed(shape<FunnelResult['copied_link']['today']>({ first_trees: isCount, copied: isCount })),
+});
+
 /** A document of the wrong shape is a failed read, never a partial one. */
 export const READING_CHECKS: { readonly [K in ReadingKey]: (doc: unknown) => doc is ReadingResults[K] } = {
   landing: (doc): doc is LandingResult => isLanding(doc),
@@ -206,4 +240,5 @@ export const READING_CHECKS: { readonly [K in ReadingKey]: (doc: unknown) => doc
   health: (doc): doc is HealthResult => isHealth(doc),
   growth_more: (doc): doc is GrowthMoreResult => isGrowthMore(doc),
   delivered: (doc): doc is DeliveredResult => isDelivered(doc),
+  funnel: (doc): doc is FunnelResult => isFunnel(doc),
 };

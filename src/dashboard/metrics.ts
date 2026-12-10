@@ -16,7 +16,10 @@ import type {
   GrowthMoreResult,
   GrowthMoreView,
   EventsView,
-  FunnelCohort,
+  FunnelPath,
+  FunnelResult,
+  FunnelStepView,
+  FunnelView,
   HealthEventsView,
   HealthResult,
   LandingResult,
@@ -152,73 +155,6 @@ function treesHealth(trees: readonly TreeRow[], photos: readonly PhotoRow[], now
       ownersAtTreeLimit: [...placesPerOwner.values()].filter((n) => n >= OWNER_TREE_LIMIT).length,
       medianPhotosPerTree: median(live.map((t) => photosPerTree.get(t.id) ?? 0)),
     },
-  };
-}
-
-// ---------------------------------------------------------------- funnel
-
-/** How long after sign-up a first tree, and its first photo, still count. */
-const FUNNEL_WINDOW = 7 * DAY;
-
-/**
- * Steps 3 to 5 of the new-Owner funnel, estimated from the tables. A lower
- * bound: photos and trees are hard-deleted, so looking back loses some.
- */
-function funnelOf(
-  counted: ReturnType<typeof countedData>,
-  today: string,
-  inWindow: (day: string) => boolean,
-): DashboardView['funnel'] {
-  const firstTree = new Map<string, TreeRow>();
-  for (const t of counted.trees) {
-    const seen = firstTree.get(t.ownerId);
-    if (!seen || Date.parse(t.createdAt) < Date.parse(seen.createdAt)) firstTree.set(t.ownerId, t);
-  }
-  const firstPhotoAt = new Map<string, number>();
-  for (const p of counted.photos) {
-    const at = Date.parse(p.createdAt);
-    if (at < (firstPhotoAt.get(p.treeId) ?? Infinity)) firstPhotoAt.set(p.treeId, at);
-  }
-
-  const cohorts = new Map<string, FunnelCohort>();
-  const hoursToTree: number[] = [];
-  const hoursToPhoto: number[] = [];
-  for (const u of counted.users) {
-    const day = laDay(u.createdAt);
-    if (!inWindow(day)) continue;
-    const cohort = cohorts.get(day) ?? {
-      day,
-      signedUp: 0,
-      madeFirstTree: 0,
-      addedFirstPhoto: 0,
-      // Final once its last sign-up's 7 days are over: one at 23:59 on day D
-      // has until D+7 23:59, so the cohort is final from D+8.
-      inProgress: addDays(day, 8) > today,
-    };
-    cohorts.set(day, cohort);
-    cohort.signedUp += 1;
-
-    const signedUpAt = Date.parse(u.createdAt);
-    const t = firstTree.get(u.id);
-    if (!t) continue;
-    const treeAt = Date.parse(t.createdAt);
-    if (treeAt - signedUpAt > FUNNEL_WINDOW) continue;
-    cohort.madeFirstTree += 1;
-    hoursToTree.push((treeAt - signedUpAt) / HOUR);
-
-    const photoAt = firstPhotoAt.get(t.id);
-    if (photoAt === undefined || photoAt - signedUpAt > FUNNEL_WINDOW) continue;
-    cohort.addedFirstPhoto += 1;
-    hoursToPhoto.push((photoAt - treeAt) / HOUR);
-  }
-
-  const list = [...cohorts.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
-  const sum = (key: 'signedUp' | 'madeFirstTree' | 'addedFirstPhoto') => list.reduce((n, c) => n + c[key], 0);
-  return {
-    cohorts: list,
-    totals: { signedUp: sum('signedUp'), madeFirstTree: sum('madeFirstTree'), addedFirstPhoto: sum('addedFirstPhoto') },
-    medianHoursToFirstTree: median(hoursToTree),
-    medianHoursToFirstPhoto: median(hoursToPhoto),
   };
 }
 
@@ -520,6 +456,46 @@ function growthMoreOf(result: GrowthMoreResult, window: WindowKey): GrowthMoreVi
   };
 }
 
+/** The funnel's six steps, as the catalog lists them, with the step's key in the function's document. */
+const FUNNEL_STEPS = [
+  ['funnelClickedSignIn', 'clicked_sign_in'],
+  ['funnelSignedUp', 'signed_up'],
+  ['funnelFirstTree', 'first_tree'],
+  ['funnelFirstPhoto', 'first_photo'],
+  ['funnelDelivered', 'delivered'],
+] as const;
+
+function funnelStepsOf(path: FunnelPath): FunnelStepView[] {
+  const steps: FunnelStepView[] = [{ metric: 'funnelArrived', people: path.arrived, conversion: null, medianHours: null }];
+  let before = path.arrived;
+  for (const [metric, key] of FUNNEL_STEPS) {
+    const { people, median_seconds } = path[key];
+    steps.push({ metric, people, conversion: rateOf(people, before), medianHours: median_seconds === null ? null : median_seconds / 3600 });
+    before = people;
+  }
+  return steps;
+}
+
+function funnelOf(result: FunnelResult, window: WindowKey): FunnelView {
+  const steps = result.steps[window];
+  const copied = result.copied_link[window];
+  return {
+    recordingStart: result.recording_start,
+    paths: { all: funnelStepsOf(steps.all), straight: funnelStepsOf(steps.straight), viaDemo: funnelStepsOf(steps.via_demo) },
+    cohorts: result.cohorts[window].map((c) => ({
+      day: c.day,
+      arrived: c.arrived,
+      clickedSignIn: c.clicked_sign_in,
+      signedUp: c.signed_up,
+      firstTree: c.first_tree,
+      firstPhoto: c.first_photo,
+      delivered: c.delivered,
+      inProgress: c.in_progress,
+    })),
+    copiedLink: { firstTrees: copied.first_trees, copied: copied.copied, rate: rateOf(copied.copied, copied.first_trees) },
+  };
+}
+
 function deliveredOf(result: DeliveredResult, window: WindowKey): DeliveredView {
   const within = result.within_72h[window];
   return {
@@ -599,7 +575,7 @@ export function computeView(
       egressUrl: options.projectRef ? `https://supabase.com/dashboard/project/${encodeURIComponent(options.projectRef)}/usage` : null,
       ceilings,
     },
-    funnel: funnelOf(counted, today, inWindow),
+    funnel: readableOf(snapshot.readings.funnel, (r) => funnelOf(r, window)),
     events: eventsOf(snapshot),
     landing: readableOf(snapshot.readings.landing, (r) => landingOf(r, window)),
     demo: readableOf(snapshot.readings.demo, (r) => demoOf(r, window)),
