@@ -3,7 +3,7 @@ import { createClient, type PostgrestError, type SupabaseClient } from '@supabas
 import { dashboardFetch } from './fixtureSeam';
 import { laDay } from './metrics';
 import { pageByNumber, pageByOffset } from './paging';
-import { READING_CHECKS, READING_FUNCTIONS, READING_KEYS, readingArgs, type ReadingArgs } from './readings';
+import { errorState, READING_CHECKS, READING_FUNCTIONS, READING_KEYS, readingArgs, type ReadingArgs } from './readings';
 import type { DashboardOwner } from './gate';
 import type {
   DashboardSnapshot,
@@ -52,7 +52,7 @@ type DashboardDb = ReturnType<SupabaseClient['schema']>;
 async function readSizes(db: DashboardDb): Promise<SizesReading> {
   const { data, error } = await db.rpc('dashboard_sizes');
   if (error) {
-    if (error.code === 'PGRST202' || /does not exist/i.test(error.message)) return { state: 'missing' };
+    if (errorState(error) === 'missing') return { state: 'missing' };
     return { state: 'error' };
   }
   const row = Array.isArray(data) ? data[0] : data;
@@ -64,7 +64,7 @@ async function readSizes(db: DashboardDb): Promise<SizesReading> {
 async function readEventsSummary(db: DashboardDb): Promise<EventsSummaryReading> {
   const { data, error } = await db.rpc('events_summary');
   if (error) {
-    if (error.code === 'PGRST202' || /does not exist/i.test(error.message)) return { state: 'missing' };
+    if (errorState(error) === 'missing') return { state: 'missing' };
     return { state: 'error' };
   }
   // A scalar jsonb function: PostgREST answers the value itself, not a row array.
@@ -101,7 +101,7 @@ async function readReading<T>(
 ): Promise<Reading<T>> {
   const { data, error } = await db.rpc(fn, args);
   if (error) {
-    if (error.code === 'PGRST202' || /does not exist/i.test(error.message)) return { state: 'missing' };
+    if (errorState(error) === 'missing') return { state: 'missing' };
     console.error(`loadDashboard: ${fn} failed:`, error.code ?? 'no code');
     return { state: 'error' };
   }

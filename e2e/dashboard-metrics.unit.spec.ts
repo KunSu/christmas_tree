@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { computeView, parseWindow } from '../src/dashboard/metrics';
+import { errorState } from '../src/dashboard/readings';
 import type {
   DashboardSnapshot,
   DeliveredResult,
@@ -933,5 +934,18 @@ test.describe('被送达的树, from its reading function', () => {
   test('a missing or failed function is unreadable, with the reason, never zero', () => {
     expect(view(snapshot({ readings: { delivered: { state: 'missing' } } })).delivered).toEqual({ state: 'unreadable', reason: '迁移未应用' });
     expect(view(snapshot({ readings: { delivered: { state: 'error' } } })).delivered).toEqual({ state: 'unreadable', reason: '读取失败' });
+  });
+});
+
+test.describe('a database function that answers with an error', () => {
+  test('only "no such function" is missing (not applied yet); any other error is a failed read', () => {
+    // PostgREST's "not in its schema cache", and Postgres's own undefined_function.
+    expect(errorState({ code: 'PGRST202', message: 'Could not find the function christmas_tree.dashboard_funnel' })).toBe('missing');
+    expect(errorState({ code: '42883', message: 'function christmas_tree.dashboard_funnel(date, uuid[]) does not exist' })).toBe('missing');
+    // A function that is there but breaks inside, even with "does not exist" in its message.
+    expect(errorState({ code: '42703', message: 'column e.page does not exist' })).toBe('error');
+    expect(errorState({ code: '42P01', message: 'relation "christmas_tree.events" does not exist' })).toBe('error');
+    expect(errorState({ code: '57014', message: 'canceling statement due to statement timeout' })).toBe('error');
+    expect(errorState({ code: '', message: 'TypeError: fetch failed' })).toBe('error');
   });
 });

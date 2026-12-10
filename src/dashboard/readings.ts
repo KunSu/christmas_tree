@@ -54,6 +54,15 @@ export const readingArgs = (today: string, internalIds: readonly string[]): Read
   p_internal_ids: [...internalIds],
 });
 
+/**
+ * What a database function's error means for its reading: 'missing' (not
+ * applied yet) only when the function itself is not there, PostgREST's
+ * PGRST202 or Postgres's undefined_function (42883); anything else, a column
+ * or table missing inside it included, is 'error' (读取失败).
+ */
+export const errorState = (error: { code?: string | null; message: string }): 'missing' | 'error' =>
+  error.code === 'PGRST202' || error.code === '42883' ? 'missing' : 'error';
+
 // ---------------------------------------------------------------- checks
 
 /** Whether a value has the expected shape. */
