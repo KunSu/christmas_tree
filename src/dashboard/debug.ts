@@ -4,11 +4,18 @@ import { addDays, laDay } from './metrics';
 import type {
   DashboardSnapshot,
   EventsSummaryReading,
+  LandingResult,
+  PeopleAndClicks,
   PhotoRow,
+  ReadingResults,
+  Readings,
+  SeriesDay,
   SizesReading,
   TreeRow,
   TurnedAwayRow,
   UserRow,
+  WindowKey,
+  Windowed,
   WishlistRow,
 } from './types';
 
@@ -250,12 +257,116 @@ function eventsSummaryOf(today: string): EventsSummaryReading {
   return { state: 'ok', byName, turnedAway, eventsBytes: Math.round((25 + rng() * 20) * MB) };
 }
 
+// ---------------------------------------------------------------- reading functions
+
+/**
+ * The day recording started, in the sample: every reading function's
+ * `recording_start`, so 上线以来 and the "not recorded" gap agree across
+ * screens. For now the first day of the sample year (a full year to look at).
+ */
+export const debugRecordingStart = (today: string): string => yearOf(today)[0];
+
+/** The three windows' first days, as the database's `_dashboard_windows`. */
+function windowsOf(today: string): Windowed<string> {
+  return { today, '7d': addDays(today, -6), launch: debugRecordingStart(today) };
+}
+
+/** One value per window, from the days each window covers. */
+function perWindow<T>(today: string, value: (inWindow: (day: string) => boolean) => T): Windowed<T> {
+  const from = windowsOf(today);
+  const keys: WindowKey[] = ['today', '7d', 'launch'];
+  return Object.fromEntries(keys.map((w) => [w, value((day) => day >= from[w] && day <= today)])) as Windowed<T>;
+}
+
+/** 365 days ending today, as the database's `_dashboard_series`: null before recording started. */
+function seriesOf(today: string, countOnDay: (day: string) => number): SeriesDay[] {
+  const start = debugRecordingStart(today);
+  return yearOf(today).map((day) => ({ day, count: day < start ? null : countOnDay(day) }));
+}
+
+/** Distinct visitors among the rows the filter keeps. */
+const distinct = <R extends { visitor: number }>(rows: readonly R[], keep: (r: R) => boolean) =>
+  new Set(rows.filter(keep).map((r) => r.visitor)).size;
+
+/**
+ * 首页: a sample year of landing views and sign-in clicks, as Events would
+ * have them (a visitor is a number), counted the way `dashboard_landing()`
+ * counts. Some people come back on later days; signed-in people see no
+ * sign-in button, so only signed-out ones click. Today has only its first
+ * hour.
+ */
+function landingOf(today: string): LandingResult {
+  const rng = streamFor(today, 'landing');
+  const views: { day: string; visitor: number; signedIn: boolean }[] = [];
+  const clicks: { day: string; visitor: number; placement: 'hero' | 'footer' }[] = [];
+  let next = 1;
+  let recent: number[] = [];
+  for (const day of yearOf(today)) {
+    if (day < debugRecordingStart(today)) continue;
+    const share = day === today ? 1 / 24 : 1;
+    const arriving = countOn(rng, day, 22);
+    // A day with nothing: no one at all, not even people coming back.
+    if (arriving === 0) continue;
+    const newcomers = Array.from({ length: Math.round(arriving * share) }, () => next++);
+    const returning = recent.filter(() => rng() < 0.015 * share);
+    for (const visitor of [...newcomers, ...returning]) {
+      for (let k = int(rng, 1, 3); k > 0; k--) views.push({ day, visitor, signedIn: false });
+      if (rng() >= 0.09) continue;
+      const placement = rng() < 0.72 ? 'hero' : 'footer';
+      for (let k = rng() < 0.2 ? 2 : 1; k > 0; k--) clicks.push({ day, visitor, placement });
+    }
+    // Owners back on the landing page, signed in: a smaller crowd of their own.
+    for (let k = Math.round(countOn(rng, day, 3) * share); k > 0; k--) views.push({ day, visitor: -int(rng, 1, 400), signedIn: true });
+    recent = [...recent.slice(-600), ...newcomers];
+  }
+
+  const signedOutByDay = new Map<string, Set<number>>();
+  for (const v of views) if (!v.signedIn) signedOutByDay.set(v.day, (signedOutByDay.get(v.day) ?? new Set()).add(v.visitor));
+  const signedOutOn = (inWindow: (day: string) => boolean) =>
+    new Set(views.filter((v) => !v.signedIn && inWindow(v.day)).map((v) => v.visitor));
+  const people = (inWindow: (day: string) => boolean, placement?: 'hero' | 'footer'): PeopleAndClicks => {
+    const rows = clicks.filter((c) => inWindow(c.day) && (!placement || c.placement === placement));
+    return { people: distinct(rows, () => true), clicks: rows.length };
+  };
+  return {
+    recording_start: debugRecordingStart(today),
+    visitors: perWindow(today, (inWindow) => ({
+      signed_out: signedOutOn(inWindow).size,
+      signed_in: distinct(views, (v) => v.signedIn && inWindow(v.day)),
+      page_views: views.filter((v) => inWindow(v.day)).length,
+    })),
+    sign_in_clicks: perWindow(today, (inWindow) => ({
+      hero: people(inWindow, 'hero'),
+      footer: people(inWindow, 'footer'),
+      all: people(inWindow),
+    })),
+    sign_in_rate: perWindow(today, (inWindow) => {
+      const visitors = signedOutOn(inWindow);
+      return { clicked: distinct(clicks, (c) => inWindow(c.day) && visitors.has(c.visitor)), visitors: visitors.size };
+    }),
+    visitors_daily: seriesOf(today, (day) => signedOutByDay.get(day)?.size ?? 0),
+  };
+}
+
+/**
+ * Every reading function's result for one LA day, as the database would
+ * answer it: what Debug mode shows, and what the test-only fetch hook answers
+ * the real reading path with (e2e/fixtures/dashboard.ts).
+ */
+export function debugReadings(today: string): ReadingResults {
+  return { landing: landingOf(today) };
+}
+
 // ---------------------------------------------------------------- the snapshot
 
 /** The whole sample snapshot for one LA day (YYYY-MM-DD). */
 export function debugSnapshot(today: string): DashboardSnapshot {
   const wishlist = wishlistOf(today);
   const { users, trees, photos } = accountsOf(today);
+  const results = debugReadings(today);
+  const readings = Object.fromEntries(
+    Object.entries(results).map(([key, result]) => [key, { state: 'ok', result }]),
+  ) as Readings;
   return {
     wishlist,
     users,
@@ -264,5 +375,6 @@ export function debugSnapshot(today: string): DashboardSnapshot {
     sitePhotoCount: photos.length + IMPORTED_PHOTOS,
     sizes: sizesOf(today),
     eventsSummary: eventsSummaryOf(today),
+    readings,
   };
 }

@@ -10,7 +10,11 @@ import type {
   DayCount,
   EventsView,
   FunnelCohort,
+  LandingResult,
+  LandingView,
   PhotoRow,
+  Readable,
+  Reading,
   Status,
   TreeRow,
   WindowKey,
@@ -357,6 +361,33 @@ function eventsOf(snapshot: DashboardSnapshot): EventsView {
   return { perName, turnedAway, eventsBytes, unreadableReason };
 }
 
+// ---------------------------------------------------------------- reading functions
+
+/**
+ * A reading function's result for the screen: `show` picks the window's
+ * numbers; a missing or failed function is unreadable, with the reason,
+ * never zero. Every Event-based group goes through here.
+ */
+export function readableOf<T, V>(reading: Reading<T>, show: (result: T) => V): Readable<V> {
+  if (reading.state === 'ok') return { state: 'ok', ...show(reading.result) };
+  return { state: 'unreadable', reason: reading.state === 'missing' ? '迁移未应用' : '读取失败' };
+}
+
+/** part / whole, or null when the whole is 0. */
+const rateOf = (part: number, whole: number) => (whole > 0 ? part / whole : null);
+
+function landingOf(result: LandingResult, window: WindowKey): LandingView {
+  const visitors = result.visitors[window];
+  const rate = result.sign_in_rate[window];
+  return {
+    recordingStart: result.recording_start,
+    visitors: { signedOut: visitors.signed_out, signedIn: visitors.signed_in, pageViews: visitors.page_views },
+    signInClicks: result.sign_in_clicks[window],
+    signInRate: { clicked: rate.clicked, visitors: rate.visitors, rate: rateOf(rate.clicked, rate.visitors) },
+    visitorsDaily: result.visitors_daily,
+  };
+}
+
 // ---------------------------------------------------------------- view
 
 const STATUS_RANK: Record<Status, number> = { none: 0, warn: 1, alert: 2 };
@@ -417,5 +448,6 @@ export function computeView(
     },
     funnel: funnelOf(counted, today, inWindow),
     events: eventsOf(snapshot),
+    landing: readableOf(snapshot.readings.landing, (r) => landingOf(r, window)),
   };
 }

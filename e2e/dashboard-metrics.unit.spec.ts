@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { computeView, parseWindow } from '../src/dashboard/metrics';
-import type { DashboardSnapshot, PhotoRow, TreeRow, UserRow, WindowKey, WishlistRow } from '../src/dashboard/types';
+import type { DashboardSnapshot, LandingResult, PhotoRow, TreeRow, UserRow, WindowKey, WishlistRow } from '../src/dashboard/types';
 
 /**
  * The Dashboard's numbers, from in-memory snapshots. Expected values are
@@ -24,6 +24,7 @@ function snapshot(parts: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
     sitePhotoCount: 0,
     sizes: { state: 'ok', dbBytes: 0, storageBytes: 0 },
     eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 0 },
+    readings: { landing: { state: 'missing' } },
     ...parts,
   };
 }
@@ -595,5 +596,60 @@ test.describe('the new-Owner funnel from the tables', () => {
       expect(v.attention).toEqual(views[0].attention);
       expect(v.statuses).toEqual(views[0].statuses);
     }
+  });
+});
+
+test.describe('首页, from its reading function', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 9 + i)).toISOString().slice(0, 10));
+  const landing: LandingResult = {
+    recording_start: '2026-12-06',
+    visitors: {
+      today: { signed_out: 4, signed_in: 1, page_views: 9 },
+      '7d': { signed_out: 30, signed_in: 5, page_views: 70 },
+      launch: { signed_out: 30, signed_in: 5, page_views: 70 },
+    },
+    sign_in_clicks: {
+      today: { hero: { people: 1, clicks: 2 }, footer: { people: 0, clicks: 0 }, all: { people: 1, clicks: 2 } },
+      '7d': { hero: { people: 5, clicks: 6 }, footer: { people: 2, clicks: 2 }, all: { people: 6, clicks: 8 } },
+      launch: { hero: { people: 5, clicks: 6 }, footer: { people: 2, clicks: 2 }, all: { people: 6, clicks: 8 } },
+    },
+    sign_in_rate: {
+      today: { clicked: 1, visitors: 4 },
+      '7d': { clicked: 6, visitors: 30 },
+      launch: { clicked: 6, visitors: 30 },
+    },
+    visitors_daily: days.map((day) => ({ day, count: day < '2026-12-06' ? null : 2 })),
+  };
+  const withLanding = snapshot({ readings: { landing: { state: 'ok', result: landing } } });
+
+  test('shows the window\'s numbers and the click-through rate', () => {
+    const today = view(withLanding, { window: 'today' }).landing;
+    expect(today).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-06',
+      visitors: { signedOut: 4, signedIn: 1, pageViews: 9 },
+      signInClicks: { hero: { people: 1, clicks: 2 }, footer: { people: 0, clicks: 0 }, all: { people: 1, clicks: 2 } },
+      signInRate: { clicked: 1, visitors: 4, rate: 0.25 },
+    });
+    expect(view(withLanding, { window: '7d' }).landing).toMatchObject({ signInRate: { clicked: 6, visitors: 30, rate: 0.2 } });
+  });
+
+  test('the trend is the whole series whatever the window, not-recorded days kept as null', () => {
+    const shown = view(withLanding, { window: 'today' }).landing;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.visitorsDaily).toHaveLength(365);
+    expect(shown.visitorsDaily[0]).toEqual({ day: '2025-12-09', count: null });
+    expect(shown.visitorsDaily.at(-1)).toEqual({ day: '2026-12-08', count: 2 });
+  });
+
+  test('no visitors: the rate is no number, not 0%', () => {
+    const empty = { ...landing, sign_in_rate: { ...landing.sign_in_rate, today: { clicked: 0, visitors: 0 } } };
+    const shown = view(snapshot({ readings: { landing: { state: 'ok', result: empty } } }), { window: 'today' }).landing;
+    expect(shown).toMatchObject({ signInRate: { clicked: 0, visitors: 0, rate: null } });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero', () => {
+    expect(view(snapshot({ readings: { landing: { state: 'missing' } } })).landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    expect(view(snapshot({ readings: { landing: { state: 'error' } } })).landing).toEqual({ state: 'unreadable', reason: '读取失败' });
   });
 });

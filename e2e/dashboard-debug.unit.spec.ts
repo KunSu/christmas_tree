@@ -84,3 +84,31 @@ test('the screens that already have data have plenty to show', async () => {
   expect(v.events.turnedAway.length).toBeGreaterThan(0);
   expect(v.events.eventsBytes).toBeGreaterThan(0);
 });
+
+test('the landing sample reads like the database would answer it', async () => {
+  const day = '2026-12-10';
+  const { readings } = await debugSnapshotFor(day);
+  if (readings.landing.state !== 'ok') throw new Error('no landing reading');
+  const landing = readings.landing.result;
+  // For now recording starts on the sample year's first day (an open decision).
+  expect(landing.recording_start).toBe('2025-12-11');
+  expect(landing.visitors_daily).toHaveLength(365);
+  expect(landing.visitors_daily[0].day).toBe('2025-12-11');
+  expect(landing.visitors_daily.at(-1)?.day).toBe(day);
+  const { today, '7d': week, launch } = landing.visitors;
+  expect(today.signed_out).toBeLessThanOrEqual(week.signed_out);
+  expect(week.signed_out).toBeLessThanOrEqual(launch.signed_out);
+  expect(week.signed_out).toBeGreaterThan(50);
+  for (const w of ['today', '7d', 'launch'] as const) {
+    const rate = landing.sign_in_rate[w];
+    expect(rate.visitors, w).toBe(landing.visitors[w].signed_out);
+    expect(rate.clicked, w).toBeLessThanOrEqual(rate.visitors);
+    const { hero, footer, all } = landing.sign_in_clicks[w];
+    expect(all.clicks, w).toBe(hero.clicks + footer.clicks);
+    expect(all.people, w).toBeLessThanOrEqual(hero.people + footer.people);
+  }
+  // A busy December a year ago, and a few days with no one at all.
+  const busiest = landing.visitors_daily.reduce((a, b) => ((b.count ?? 0) > (a.count ?? 0) ? b : a));
+  expect(busiest.day.slice(5, 7)).toBe('12');
+  expect(landing.visitors_daily.filter((d) => d.count === 0).length).toBeGreaterThanOrEqual(3);
+});

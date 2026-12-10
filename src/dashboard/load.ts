@@ -1,13 +1,17 @@
 import 'server-only';
 import { createClient, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js';
 import { dashboardFetch } from './fixtureSeam';
+import { laDay } from './metrics';
 import { pageByNumber, pageByOffset } from './paging';
+import { READING_CHECKS, READING_FUNCTIONS, READING_KEYS, readingArgs, type ReadingArgs } from './readings';
 import type { DashboardOwner } from './gate';
 import type {
   DashboardSnapshot,
   EventsSummaryReading,
   LoadResult,
   PhotoRow,
+  Reading,
+  Readings,
   SizesReading,
   TreeRow,
   UserRow,
@@ -84,6 +88,37 @@ async function readEventsSummary(db: DashboardDb): Promise<EventsSummaryReading>
   };
 }
 
+/**
+ * One reading function (./readings.ts): its document, checked against its
+ * type, in the same three states as the summary read. A document of the
+ * wrong shape is an error, never a partial reading.
+ */
+async function readReading<T>(
+  db: DashboardDb,
+  fn: string,
+  args: ReadingArgs,
+  check: (doc: unknown) => doc is T,
+): Promise<Reading<T>> {
+  const { data, error } = await db.rpc(fn, args);
+  if (error) {
+    if (error.code === 'PGRST202' || /does not exist/i.test(error.message)) return { state: 'missing' };
+    console.error(`loadDashboard: ${fn} failed:`, error.code ?? 'no code');
+    return { state: 'error' };
+  }
+  if (!check(data)) {
+    console.error(`loadDashboard: ${fn} answered a document of another shape`);
+    return { state: 'error' };
+  }
+  return { state: 'ok', result: data };
+}
+
+/** Every reading function, in parallel, each on its own: one failing marks only its own metrics. */
+async function readReadings(db: () => DashboardDb, args: ReadingArgs): Promise<Readings> {
+  const read = <K extends keyof Readings>(key: K) =>
+    readReading(db(), READING_FUNCTIONS[key], args, READING_CHECKS[key]).then((r) => [key, r] as const);
+  return Object.fromEntries(await Promise.all(READING_KEYS.map(read))) as Readings;
+}
+
 interface WishlistRaw {
   first_name: string;
   last_name: string;
@@ -107,8 +142,6 @@ interface PhotoRaw {
 
 /** Reads everything the Dashboard needs, server-side, with the secret key. */
 export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> {
-  void owner;
-
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const secretKey = process.env.SUPABASE_SECRET_KEY;
   if (!url || !secretKey) return { state: 'no-secret-key' };
@@ -128,7 +161,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
   const importedList = `(${IMPORTED_SLUGS.join(',')})`;
 
   try {
-    const [wishlistRaw, treesRaw, photosRaw, sitePhotoCountResult, sizes, eventsSummary, users] = await Promise.all([
+    const [wishlistRaw, treesRaw, photosRaw, sitePhotoCountResult, sizes, eventsSummary, readings, users] = await Promise.all([
       pageAll<WishlistRaw>((from, to) =>
         db().from('wishlist').select('first_name,last_name,email,country,created_at').order('id').range(from, to),
       ),
@@ -155,6 +188,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
       db().from('photos').select('*', { count: 'exact', head: true }),
       readSizes(db()),
       readEventsSummary(db()),
+      readReadings(db, readingArgs(laDay(new Date()), owner.internalIds)),
       listAllUsers(admin),
     ]);
 
@@ -184,6 +218,7 @@ export async function loadDashboard(owner: DashboardOwner): Promise<LoadResult> 
       sitePhotoCount: sitePhotoCountResult.count ?? 0,
       sizes,
       eventsSummary,
+      readings,
     };
     return { state: 'ok', snapshot };
   } catch (e) {

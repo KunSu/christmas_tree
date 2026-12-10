@@ -2,8 +2,8 @@ import { loadEnvConfig } from '@next/env';
 import type { BrowserContext } from '@playwright/test';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
-import type { DashboardSnapshot } from '../../src/dashboard/types';
-import { DASHBOARD_PROBE_COOKIE } from '../fixtures/dashboard';
+import type { DashboardSnapshot, ReadingKey } from '../../src/dashboard/types';
+import { DASHBOARD_PROBE_COOKIE, DASHBOARD_READING_FAILURE_COOKIE } from '../fixtures/dashboard';
 import { NEW_BASE_URL } from './urls';
 
 loadEnvConfig(process.cwd());
@@ -137,4 +137,13 @@ export async function unreachableDatabase(context: BrowserContext) {
       return ((await res.json()) as { reads: number }).reads;
     },
   };
+}
+
+/**
+ * Makes some reading functions fail for one browser's Dashboard requests, as
+ * if not applied yet (`missing`) or broken (`error`); the others still answer.
+ */
+export async function failingReadings(context: BrowserContext, failures: Partial<Record<ReadingKey, 'missing' | 'error'>>) {
+  const value = Object.entries(failures).map(([key, state]) => `${key}:${state}`).join(',');
+  await context.addCookies([{ name: DASHBOARD_READING_FAILURE_COOKIE, value, url: NEW_BASE_URL, sameSite: 'Lax' }]);
 }

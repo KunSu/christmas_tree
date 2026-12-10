@@ -75,6 +75,63 @@ export type EventsSummaryReading =
   | { state: 'missing' }
   | { state: 'error' };
 
+// ------------------------------------------------- reading functions
+
+/**
+ * The Event-based numbers come from one database function per Dashboard
+ * group (supabase/README.md, "Dashboard reading functions"). Each result type
+ * below is the function's jsonb document key for key, as the database writes
+ * it (snake_case); the server's reader checks a document against it
+ * (./readings.ts) and Debug mode's generator (./debug.ts) builds the same, so
+ * a change to one breaks the build until the other follows.
+ */
+
+/** One value per window. For Event-based numbers 'launch' starts on the recording start day. */
+export type Windowed<T> = Record<WindowKey, T>;
+
+/** One LA day of a 365-day series. */
+export interface SeriesDay {
+  /** YYYY-MM-DD. */
+  day: string;
+  /** null: before recording started (not recorded), never the same as 0. */
+  count: number | null;
+}
+
+export interface PeopleAndClicks {
+  /** Distinct Visitor IDs. */
+  people: number;
+  clicks: number;
+}
+
+/** `christmas_tree.dashboard_landing(p_today, p_internal_ids)`. */
+export interface LandingResult {
+  /** First recorded LA day, YYYY-MM-DD. */
+  recording_start: string;
+  visitors: Windowed<{ signed_out: number; signed_in: number; page_views: number }>;
+  /** hero = the top button, footer = the bottom one. */
+  sign_in_clicks: Windowed<{ hero: PeopleAndClicks; footer: PeopleAndClicks; all: PeopleAndClicks }>;
+  /** Signed-out landing visitors who clicked sign in, of all signed-out landing visitors. */
+  sign_in_rate: Windowed<{ clicked: number; visitors: number }>;
+  /** Signed-out landing visitors per day. */
+  visitors_daily: SeriesDay[];
+}
+
+/** Every reading function's result, by Dashboard group. A new function adds its key here. */
+export interface ReadingResults {
+  landing: LandingResult;
+}
+
+export type ReadingKey = keyof ReadingResults;
+
+/** A reading function's read, in the same three states as the sizes and the Events summary. */
+export type Reading<T> =
+  | { state: 'ok'; result: T }
+  /** The function does not exist yet: its migration is not applied. */
+  | { state: 'missing' }
+  | { state: 'error' };
+
+export type Readings = { [K in ReadingKey]: Reading<ReadingResults[K]> };
+
 export interface DashboardSnapshot {
   wishlist: WishlistRow[];
   users: UserRow[];
@@ -84,6 +141,8 @@ export interface DashboardSnapshot {
   sitePhotoCount: number;
   sizes: SizesReading;
   eventsSummary: EventsSummaryReading;
+  /** The reading functions' results, each read on its own: one failing marks only its own metrics. */
+  readings: Readings;
 }
 
 export type LoadResult =
@@ -192,6 +251,27 @@ export interface FunnelCohort {
   inProgress: boolean;
 }
 
+/** Why a reading function's numbers are not shown. */
+export type UnreadableReason = '迁移未应用' | '读取失败';
+
+/**
+ * An Event-based group's numbers for the window, or why they cannot be read:
+ * a missing or failed reading function marks its own metrics unreadable,
+ * never zero.
+ */
+export type Readable<T> = ({ state: 'ok' } & T) | { state: 'unreadable'; reason: UnreadableReason };
+
+export interface LandingView {
+  /** 'launch' (上线以来) starts here for these numbers. */
+  recordingStart: string;
+  visitors: { signedOut: number; signedIn: number; pageViews: number };
+  signInClicks: { hero: PeopleAndClicks; footer: PeopleAndClicks; all: PeopleAndClicks };
+  /** rate = clicked / visitors, null when nobody visited. */
+  signInRate: { clicked: number; visitors: number; rate: number | null };
+  /** Signed-out landing visitors, the 365 LA days ending today, oldest first. Not affected by the window. */
+  visitorsDaily: SeriesDay[];
+}
+
 export interface DashboardView {
   window: WindowKey;
   /** ISO timestamp of `now`. */
@@ -250,4 +330,7 @@ export interface DashboardView {
 
   /** Not affected by the window: always the last 7 (by_name) and 30 (turned_away) days. */
   events: EventsView;
+
+  /** 首页, from `dashboard_landing()`. */
+  landing: Readable<LandingView>;
 }
