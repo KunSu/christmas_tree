@@ -438,7 +438,14 @@ test.describe('首页, from Events', () => {
     const rate = landing.sign_in_rate[window];
     const rateCard = page.locator('#sign-in-rate');
     await expect(rateCard.getByText(fmtPct(rate.visitors ? rate.clicked / rate.visitors : null, 1), { exact: true })).toBeVisible();
-    await expect(rateCard.getByText(`${fmtInt(rate.visitors)} 位未登录访客里，${fmtInt(rate.clicked)} 位点了登录。`)).toBeVisible();
+    // The sample depends on the day: some days' window has no signed-out visitor yet.
+    await expect(
+      rateCard.getByText(
+        rate.visitors === 0
+          ? '这个窗口里还没有未登录的访客。'
+          : `${fmtInt(rate.visitors)} 位未登录访客里，${fmtInt(rate.clicked)} 位点了登录。`,
+      ),
+    ).toBeVisible();
   }
 
   test('Debug mode shows the generator’s landing numbers, the trend and when recording started', async ({ page }) => {
@@ -723,7 +730,8 @@ test.describe('增长 (3D, PIN, deletes, returning Owners), from Events', () => 
     await expect(scene.getByRole('definition').nth(0)).toHaveText(fmtMs(all.p50_ms));
     await expect(scene.getByRole('definition').nth(1)).toHaveText(fmtMs(all.p90_ms));
     const started = Object.values(by_page).flatMap((devices) => Object.values(devices)).filter((r) => r.starts > 0);
-    await expect(scene.getByRole('row')).toHaveCount(started.length + 1);
+    // No table at all (no header row) on a day whose window has no scene start.
+    await expect(scene.getByRole('row')).toHaveCount(started.length === 0 ? 0 : started.length + 1);
     const ld = by_page.landing.desktop;
     if (ld.starts > 0) {
       await expect(scene.getByRole('row').filter({ hasText: '首页' }).filter({ hasText: '电脑' })).toHaveText(
@@ -924,22 +932,25 @@ test.describe('新树主转化, from Events', () => {
 
     const cohorts = funnel.cohorts[window];
     const table = page.getByRole('region', { name: '按到达日' });
-    await expect(table.getByRole('row')).toHaveCount(cohorts.length + 1);
+    // The sample depends on the day: some days' window has no arrival yet, and then no table.
+    await expect(table.getByText(/没有新到达首页的访客。$/)).toHaveCount(cohorts.length === 0 ? 1 : 0);
+    await expect(table.getByRole('row')).toHaveCount(cohorts.length === 0 ? 0 : cohorts.length + 1);
+    await expect(table.getByText('进行中', { exact: true })).toHaveCount(cohorts.filter((c) => c.in_progress).length);
+    await expect(table.getByText('已满 7 天', { exact: true })).toHaveCount(cohorts.filter((c) => !c.in_progress).length);
+    if (cohorts.length === 0) return;
     const newest = cohorts[cohorts.length - 1];
     const counted = [newest.arrived, ...STEPS.map((k) => newest[k])].map(fmtInt).join('');
     await expect(table.getByRole('row').nth(1)).toHaveText(`${newest.day}${counted}${newest.in_progress ? '进行中' : '已满 7 天'}`);
   }
 
-  test('Debug mode shows the generator’s funnel, both paths, a group in progress and when recording started', async ({ page }) => {
+  test('Debug mode shows the generator’s funnel, both paths, each group’s status and when recording started', async ({ page }) => {
     await openDashboard(page, '/dashboard/funnel?debug=1');
     await expect(banner(page)).toBeVisible();
     await expectFunnelNumbers(page, '7d');
-    await expect(page.getByRole('region', { name: '按到达日' }).getByText('进行中', { exact: true }).first()).toBeVisible();
 
     await page.goto('/dashboard/funnel?window=launch&debug=1');
     await expectFunnelNumbers(page, 'launch');
     await expect(page.getByText(`按到达日 · 上线以来（${shortDay(funnel.recording_start)} 开始记录）`)).toBeVisible();
-    await expect(page.getByRole('region', { name: '按到达日' }).getByText('已满 7 天').first()).toBeVisible();
   });
 
   test('without Debug mode the real reading path shows the same numbers, without the banner', async ({ page }) => {
