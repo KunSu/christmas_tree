@@ -3,7 +3,7 @@ import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
 import { laDay } from '../src/dashboard/metrics';
 import { fmtBytes, fmtInt, fmtPct, shortDay } from '../src/components/dashboard/format';
-import type { DemoResult, LandingResult, WindowKey } from '../src/dashboard/types';
+import type { DemoResult, HealthResult, LandingResult, WindowKey } from '../src/dashboard/types';
 import {
   EVENTS_ARRIVING_NAME,
   EVENTS_BYTES,
@@ -560,6 +560,114 @@ test.describe('示例树, from Events', () => {
       // The landing group's function is untouched.
       await page.goto('/dashboard/landing');
       await expect(page.locator('#visitors').getByText('位未登录访客')).toBeVisible();
+    });
+  }
+});
+
+/**
+ * The health group's Event-based numbers, from `dashboard_health()`, the same
+ * way: Debug mode and the real reading path (answered by the generator) show
+ * the same numbers, the sample's daily job is yellow (its last clean-up
+ * failed), and a failing function marks only these cards unreadable.
+ */
+test.describe('健康, from Events', () => {
+  const banner = (page: Page) => page.getByRole('note', { name: '示例数据' });
+  const EVENT_CARDS = ['#sign-in-success', '#wishlist-refusals', '#daily-job', '#upload-failures', '#server-errors'];
+  let health: HealthResult;
+  test.beforeAll(async () => {
+    const sample = await debugSnapshotFor(laDay(new Date()));
+    if (sample.readings.health.state !== 'ok') throw new Error('the generator has no health reading');
+    health = sample.readings.health.result;
+  });
+
+  async function expectHealthNumbers(page: Page, window: WindowKey) {
+    const main = page.getByRole('main');
+    for (const id of EVENT_CARDS) await expect(page.locator(id).getByText('已有数据'), id).toBeVisible();
+    await expect(main.getByText('待接入', { exact: true })).toHaveCount(0);
+
+    const signIn = health.sign_in[window];
+    const settled = signIn.clicked - signIn.in_progress;
+    const signInCard = page.locator('#sign-in-success');
+    await expect(signInCard.getByText(fmtPct(settled ? signIn.succeeded / settled : null, 1), { exact: true })).toBeVisible();
+    const signInStats = signInCard.getByRole('definition');
+    await expect(signInStats).toHaveText([signIn.clicked, signIn.succeeded, settled - signIn.succeeded, signIn.in_progress, signIn.failed].map(fmtInt));
+
+    const wishlist = health.wishlist[window];
+    const wishlistCard = page.locator('#wishlist-refusals');
+    await expect(wishlistCard.getByText(`${fmtInt(wishlist.busy + wishlist.full)}次被挡在门外`)).toBeVisible();
+    await expect(wishlistCard.getByText(`表单打开了 ${fmtInt(wishlist.opens)} 次。`, { exact: false })).toBeVisible();
+    await expect(wishlistCard.getByRole('row').filter({ hasText: '繁忙' })).toHaveText(`繁忙（被挡）${fmtInt(wishlist.busy)}`);
+    await expect(wishlistCard.getByRole('row').filter({ hasText: '失败' })).toHaveText(`失败${fmtInt(wishlist.failed)}`);
+
+    const uploads = health.photo_uploads[window];
+    const uploadsCard = page.locator('#upload-failures');
+    await expect(uploadsCard.getByText(fmtPct(uploads.attempts ? uploads.failed / uploads.attempts : null, 1), { exact: true })).toBeVisible();
+    await expect(uploadsCard.getByRole('row')).toHaveCount(uploads.failures.length === 0 ? 0 : uploads.failures.length + 1);
+    if (uploads.failures.length > 0) {
+      const top = uploads.failures[0];
+      await expect(uploadsCard.getByRole('row').nth(1)).toContainText(`${top.error ?? '（没有错误码）'}${fmtInt(top.count)}`);
+    }
+
+    const errors = health.server_errors[window];
+    const errorsCard = page.locator('#server-errors');
+    for (const [label, count] of [['首页/', errors['/']], ['树的页面/t/[slug]', errors['/t/[slug]']], ['其他路由', errors.other], ['合计', errors.all]] as const) {
+      await expect(errorsCard.getByRole('row').filter({ hasText: label.replace(/\/.*/, '') })).toHaveText(`${label}${fmtInt(count)}`);
+    }
+  }
+
+  async function expectDailyJobYellow(page: Page) {
+    const card = page.locator('#daily-job');
+    await expect(card.getByText('当前', { exact: true })).toBeVisible();
+    // The card's mark, and the clean-up part's: yellow; the wake-up is fine.
+    await expect(card.getByText('留意', { exact: true })).toHaveCount(2);
+    await expect(card.getByText('需处理', { exact: true })).toHaveCount(0);
+    await expect(card.getByRole('listitem').filter({ hasText: '唤醒' })).toContainText('正常');
+    await expect(card.getByRole('listitem').filter({ hasText: '清理' })).toContainText(`失败 ${fmtInt(health.daily_job.last_purge_failed!)} 棵`);
+  }
+
+  test('Debug mode shows the generator’s health numbers, the yellow daily job and the errors trend', async ({ page }) => {
+    await openDashboard(page, '/dashboard/health?debug=1');
+    await expect(banner(page)).toBeVisible();
+    await expectHealthNumbers(page, '7d');
+    await expectDailyJobYellow(page);
+    await expect(page.locator('#server-errors').getByRole('img', { name: /每日服务端错误/ })).toBeVisible();
+
+    await page.goto('/dashboard/health?window=launch&debug=1');
+    await expectHealthNumbers(page, 'launch');
+    await expect(page.locator('#sign-in-success').getByText(`上线以来（${shortDay(health.recording_start)} 开始记录）`)).toBeVisible();
+  });
+
+  test('without Debug mode the real reading path shows the same numbers, without the banner, and the overview flags the job', async ({ page }) => {
+    const problems = watchForErrors(page);
+    for (const window of ['today', '7d', 'launch'] as const) {
+      await openDashboard(page, `/dashboard/health?window=${window}`);
+      await expect(banner(page)).toHaveCount(0);
+      await expectHealthNumbers(page, window);
+    }
+    await expectDailyJobYellow(page);
+    await page.goto('/dashboard');
+    const attention = page.getByRole('region', { name: '需要你看一眼' });
+    await expect(attention.getByRole('row').filter({ hasText: '每日定时任务：清理' })).toContainText('留意');
+    expect(problems).toEqual([]);
+  });
+
+  for (const [state, reason, what] of [['missing', '迁移未应用', 'not applied yet'], ['error', '读取失败', 'failing']] as const) {
+    test(`a health function ${what} marks only its own cards unreadable, never 0`, async ({ page }) => {
+      await failingReadings(page.context(), { health: state });
+      await openDashboard(page, '/dashboard/health');
+      for (const id of EVENT_CARDS) {
+        const card = page.locator(id);
+        await expect(card.getByText('读不到', { exact: true }), id).toBeVisible();
+        await expect(card.getByText(reason === '迁移未应用' ? /迁移未应用/ : /出错了/), id).toBeVisible();
+        await expect(card.getByText(/%|^0$/), id).toHaveCount(0);
+      }
+      await expect(page.locator('#daily-job').getByText('留意', { exact: true })).toHaveCount(0);
+      // Capacity is read from the tables and stays.
+      await expect(page.getByRole('meter', { name: '数据库' })).toBeVisible();
+      // The landing function still answers.
+      await page.goto('/dashboard/landing');
+      await expect(page.locator('#visitors').getByText('已有数据')).toBeVisible();
+      await expect(page.locator('#visitors').getByText('读不到', { exact: true })).toHaveCount(0);
     });
   }
 });

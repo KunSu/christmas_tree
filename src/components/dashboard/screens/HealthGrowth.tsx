@@ -5,6 +5,7 @@ import { fmtAmount, fmtBytes, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import Icon from '../Icon';
 import MetricCard from '../MetricCard';
 import { Tier } from '../Screen';
+import HealthEvents from './HealthEvents';
 
 interface Props {
   view: DashboardView;
@@ -12,7 +13,7 @@ interface Props {
   query: string;
 }
 
-/** 健康: capacity from the tables today; the rest waits for events. */
+/** 健康: capacity from the tables; the rest from `dashboard_health()`. */
 export function Health({ view, windowLabel, query }: Props) {
   return (
     <>
@@ -21,7 +22,7 @@ export function Health({ view, windowLabel, query }: Props) {
           <Capacity items={view.health.capacity} egressUrl={view.health.egressUrl} />
         </MetricCard>
       </div>
-      <Rest group="health" done={['capacity']} view={view} windowLabel={windowLabel} query={query} />
+      <HealthEvents view={view} windowLabel={windowLabel} query={query} />
     </>
   );
 }
