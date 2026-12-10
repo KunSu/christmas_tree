@@ -5,9 +5,9 @@ import { DataStateBadge, StatusMark } from '../Badges';
 import { eventWindowLabel, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import { definitionAnchor, groupHref } from '../href';
 import Icon from '../Icon';
-import { PendingBody } from '../MetricCard';
 import MetricHelp from '../MetricHelp';
 import { Tier } from '../Screen';
+import { NorthStarBody } from './Delivered';
 
 /** 概览: the north star, what is red or yellow, and one row into each group. */
 export default function Overview({ view, windowLabel, query }: { view: DashboardView; windowLabel: string; query: string }) {
@@ -41,7 +41,7 @@ export default function Overview({ view, windowLabel, query }: { view: Dashboard
           <p className="mb-3 text-[12.5px] text-db-mfg">
             一棵树被不是 Owner 的人真正打开过，礼物才算送到。这是整个看板最重要的数。
           </p>
-          <PendingBody waitsFor={north.waitsFor} query={query} />
+          <NorthStarBody view={view} />
         </section>
 
         <section aria-labelledby="attention-title" className="rounded-xl border border-db-line bg-db-card px-4 py-3.5 shadow-db">

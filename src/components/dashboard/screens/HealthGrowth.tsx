@@ -5,6 +5,7 @@ import { fmtAmount, fmtBytes, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import Icon from '../Icon';
 import MetricCard from '../MetricCard';
 import { Tier } from '../Screen';
+import DeliveredCards from './Delivered';
 import GrowthMore from './GrowthMore';
 import HealthEvents from './HealthEvents';
 
@@ -28,13 +29,13 @@ export function Health({ view, windowLabel, query }: Props) {
   );
 }
 
-/** 增长: the empty-tree rate and ceilings from the tables; 3D, PIN, deletes and returning Owners from Events (GrowthMore). */
+/** 增长: the north star (DeliveredCards), 3D, PIN, deletes and returning Owners (GrowthMore) from Events; the empty-tree rate and ceilings from the tables. */
 export function Growth({ view, windowLabel, query }: Props) {
   const { emptyTrees, ceilings } = view.health;
   return (
     <>
       <div className="mt-6 grid gap-3.5 lg:grid-cols-2">
-        <MetricCard metric={METRIC_BY_KEY.deliveredTrees} windowLabel={windowLabel} query={query} />
+        <DeliveredCards view={view} windowLabel={windowLabel} query={query} />
         <MetricCard metric={METRIC_BY_KEY.emptyTreeRate} windowLabel={windowLabel} query={query}>
           <p className="text-[40px] leading-none font-semibold tracking-tight">{fmtPct(emptyTrees.rate)}</p>
           <p className="mt-1.5 text-[12px] text-db-mfg">
@@ -61,7 +62,7 @@ export function Growth({ view, windowLabel, query }: Props) {
       <GrowthMore view={view} windowLabel={windowLabel} query={query} />
       <Rest
         group="growth"
-        done={['deliveredTrees', 'emptyTreeRate', 'ceilings', 'sceneLoadFailures', 'pinFriction', 'deletionSignals', 'returningOwners']}
+        done={['deliveredTrees', 'visitorsPerDeliveredTree', 'emptyTreeRate', 'ceilings', 'sceneLoadFailures', 'pinFriction', 'deletionSignals', 'returningOwners']}
         view={view}
         windowLabel={windowLabel}
         query={query}

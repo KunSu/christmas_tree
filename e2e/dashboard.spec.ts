@@ -3,7 +3,7 @@ import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
 import { laDay } from '../src/dashboard/metrics';
 import { fmtBytes, fmtInt, fmtMs, fmtPct, shortDay } from '../src/components/dashboard/format';
-import type { DemoResult, GrowthMoreResult, HealthResult, LandingResult, WindowKey } from '../src/dashboard/types';
+import type { DeliveredResult, DemoResult, GrowthMoreResult, HealthResult, LandingResult, WindowKey } from '../src/dashboard/types';
 import {
   EVENTS_ARRIVING_NAME,
   EVENTS_BYTES,
@@ -765,6 +765,100 @@ test.describe('增长 (3D, PIN, deletes, returning Owners), from Events', () => 
       }
       // The table-backed cards beside them are untouched.
       await expect(page.locator('#ceilings').getByText('读不到', { exact: true })).toHaveCount(0);
+    });
+  }
+});
+
+/**
+ * The north star from its reading function, on the growth screen and the
+ * overview: Debug mode shows the generator's numbers, the real reading path
+ * (answered by the hook with the same output) shows the same without the
+ * banner, and a failing function shows its cards unreadable, never 0.
+ */
+test.describe('被送达的树, from Events', () => {
+  const banner = (page: Page) => page.getByRole('note', { name: '示例数据' });
+  const northStar = (page: Page) => page.locator('section[aria-labelledby="north-star-title"]');
+  let delivered: DeliveredResult;
+  test.beforeAll(async () => {
+    const sample = await debugSnapshotFor(laDay(new Date()));
+    if (sample.readings.delivered.state !== 'ok') throw new Error('the generator has no Delivered trees reading');
+    delivered = sample.readings.delivered.result;
+  });
+  const median = (m: number | null) => (m === null ? '—' : Number.isInteger(m) ? fmtInt(m) : m.toFixed(1));
+  const rate72 = (w: WindowKey) => {
+    const { trees, delivered: within } = delivered.within_72h[w];
+    return fmtPct(trees ? within / trees : null);
+  };
+
+  async function expectDeliveredNumbers(page: Page, window: WindowKey) {
+    const card = page.locator('#delivered-trees');
+    await expect(card.getByText('已有数据')).toBeVisible();
+    await expect(card.getByText(`${fmtInt(delivered.delivered[window])}棵新送达`)).toBeVisible();
+    const stats = card.getByRole('definition');
+    await expect(stats.nth(0)).toHaveText(fmtInt(delivered.delivered.today));
+    await expect(stats.nth(1)).toHaveText(fmtInt(delivered.delivered.launch));
+    await expect(stats.nth(2)).toHaveText(rate72(window));
+    const { trees, delivered: within } = delivered.within_72h[window];
+    await expect(card.getByText(trees ? `${fmtInt(trees)} 棵已满 72 小时的树里，${fmtInt(within)} 棵在 72 小时内被送达。` : /还没有一棵满 72 小时/)).toBeVisible();
+    await expect(card.getByText(/从没登录过的浏览器.*专属域名/)).toBeVisible();
+
+    const visitors = page.locator('#visitors-per-tree');
+    await expect(visitors.getByText('已有数据')).toBeVisible();
+    const per = delivered.visitors_per_tree[window];
+    await expect(visitors.getByRole('definition').nth(0)).toHaveText(median(per.median));
+    await expect(visitors.getByText(per.trees ? `${fmtInt(per.trees)} 棵送达的树` : '这个窗口里还没有新送达的树。')).toBeVisible();
+    const { copied, unseen } = delivered.unseen_after_copy;
+    await expect(visitors.getByRole('definition').nth(1)).toHaveText(fmtInt(unseen));
+    await expect(visitors.getByText(`复制链接满 48 小时的 ${fmtInt(copied)} 棵树里（当前）`)).toBeVisible();
+  }
+
+  test('Debug mode shows the generator’s north star on the growth screen and the overview', async ({ page }) => {
+    await openDashboard(page, '/dashboard/growth?debug=1');
+    await expect(banner(page)).toBeVisible();
+    await expectDeliveredNumbers(page, '7d');
+    await expect(page.locator('#delivered-trees').getByRole('img', { name: /每日新送达的树棵数柱状图/ })).toBeVisible();
+
+    await page.goto('/dashboard/growth?window=launch&debug=1');
+    await expectDeliveredNumbers(page, 'launch');
+    await expect(page.locator('#delivered-trees').getByText(`上线以来（${shortDay(delivered.recording_start)} 开始记录）`)).toBeVisible();
+
+    await page.goto('/dashboard?debug=1');
+    await expect(northStar(page).getByText('已有数据')).toBeVisible();
+    await expect(northStar(page).getByText(`${fmtInt(delivered.delivered['7d'])}棵新送达`)).toBeVisible();
+  });
+
+  test('without Debug mode the real reading path shows the same numbers, without the banner', async ({ page }) => {
+    const problems = watchForErrors(page);
+    for (const window of ['today', '7d', 'launch'] as const) {
+      await openDashboard(page, `/dashboard/growth?window=${window}`);
+      await expect(banner(page)).toHaveCount(0);
+      await expectDeliveredNumbers(page, window);
+    }
+    await page.goto('/dashboard');
+    const star = northStar(page);
+    await expect(star.getByText(`${fmtInt(delivered.delivered['7d'])}棵新送达`)).toBeVisible();
+    await expect(star.getByRole('definition').nth(0)).toHaveText(fmtInt(delivered.delivered.today));
+    await expect(star.getByRole('definition').nth(1)).toHaveText(fmtInt(delivered.delivered.launch));
+    await expect(star.getByRole('definition').nth(2)).toHaveText(rate72('7d'));
+    expect(problems).toEqual([]);
+  });
+
+  for (const [state, reason] of [['missing', '迁移未应用'], ['error', '读取失败']] as const) {
+    test(`a function ${state === 'missing' ? 'not applied yet' : 'failing'} marks only its own cards unreadable, never 0`, async ({ page }) => {
+      await failingReadings(page.context(), { delivered: state });
+      await openDashboard(page, '/dashboard/growth');
+      for (const id of ['#delivered-trees', '#visitors-per-tree']) {
+        const card = page.locator(id);
+        await expect(card.getByText('读不到', { exact: true }), id).toBeVisible();
+        await expect(card.getByText(reason === '迁移未应用' ? /迁移未应用/ : /出错了/), id).toBeVisible();
+        await expect(card.getByText(/棵新送达|^0$|%/), id).toHaveCount(0);
+      }
+      // The table-backed cards beside them are untouched.
+      await expect(page.locator('#empty-trees').getByText('读不到', { exact: true })).toHaveCount(0);
+      await page.goto('/dashboard');
+      await expect(northStar(page).getByText('读不到', { exact: true })).toBeVisible();
+      await expect(northStar(page).getByText(reason === '迁移未应用' ? /迁移未应用/ : /出错了/)).toBeVisible();
+      await expect(northStar(page).getByText(/棵新送达/)).toHaveCount(0);
     });
   }
 });
