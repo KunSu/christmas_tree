@@ -246,7 +246,7 @@ export interface FunnelPath {
   delivered: FunnelStep;
 }
 
-/** straight: to the landing page; via_demo: clicked "Make your own tree" on the Demo tree before arriving. */
+/** straight: to the landing page; via_demo: clicked "Make your own tree" on the Demo tree before the sign-in click (without one, within the 7 days). */
 export type FunnelPathKey = 'all' | 'straight' | 'via_demo';
 
 /** The people who arrived on one LA day, with each step they reached within their 7 days. */

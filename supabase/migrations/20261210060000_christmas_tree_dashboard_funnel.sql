@@ -20,7 +20,11 @@
 --                    not delivered here; the same hour as the photo counts
 --                    (tree views are cut to the hour)
 -- "Through the Demo tree" (via_demo): the visitor clicked "Make your own
--- tree" on the Demo tree before arriving; straight: everyone else.
+-- tree" on the Demo tree (not the not-found or deleted page) before their
+-- sign-in click, or, without one, within their 7 days; straight: everyone
+-- else. Before the sign-in click, not before arriving: that button leads back
+-- to the landing page, so the usual way is landing, Demo tree, "Make your own
+-- tree", landing, sign in.
 --
 -- Document:
 --   recording_start  the first recorded LA day ('launch' starts there)
@@ -118,7 +122,8 @@ begin
   ),
   journeys as (
     select j.key, j.visitor_id, j.arrived_at, j.until, (j.arrived_at at time zone 'America/Los_Angeles')::date as day,
-           coalesce(m.first_at <= j.arrived_at, false) as via_demo,
+           coalesce(case when j.clicked_at is not null then m.first_at < j.clicked_at
+                         else m.first_at <= j.until end, false) as via_demo,
            j.clicked_at, j.signed_up_at, t.tree_id, t.at as tree_at, p.at as photo_at, d.delivered_at
       from signed_up j
       left join demo_clicks m on m.visitor_id = j.visitor_id

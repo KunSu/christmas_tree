@@ -774,7 +774,9 @@ function funnelOf(today: string, landing: LandingRows): FunnelResult {
   }
   for (const j of journeys.values()) {
     j.clicks.sort((a, b) => a - b);
-    if (rng() < 0.1) j.demoAt = j.visits[0].at - int(rng, 1, 10) * MINUTE;
+    // The usual way through the Demo tree: from the landing page to the Demo tree, "Make your own
+    // tree" there (back to the landing page), then sign in; some click it only after signing in.
+    if (rng() < 0.1) j.demoAt = happened(j.visits[0].at + int(rng, 1, 10) * MINUTE);
     if (j.clicks.length === 0 || rng() >= 0.55) continue;
     j.signUpAt = happened(j.clicks[0] + int(rng, 1, 6) * MINUTE);
     if (j.signUpAt === null || rng() >= 0.7) continue;
@@ -804,7 +806,8 @@ function funnelOf(today: string, landing: LandingRows): FunnelResult {
       const delivered = within(j.openedAt, photo === null ? null : Math.floor(photo / HOUR) * HOUR);
       rows.push({
         day: arrival.day,
-        viaDemo: j.demoAt !== null && j.demoAt <= arrival.at,
+        // Before the sign-in click, or, without one, within the 7 days.
+        viaDemo: j.demoAt !== null && (clicked !== null ? j.demoAt < clicked : j.demoAt <= until),
         copied: within(j.copiedAt, tree) !== null,
         times: [arrival.at, clicked, signedUp, tree, photo, delivered],
       });
