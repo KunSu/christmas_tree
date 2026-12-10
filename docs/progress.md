@@ -1,9 +1,11 @@
 # Progress
 
 ## Status
-PR #1 (`feat/0002-public`) and PR #2 (`feat/0003-demo-edit`) are merged and live at https://minionai-christmas-tree.vercel.app. Work now is the Dashboard, PR 1 of 4 (`feat/dashboard-shell`): an owner-only `/dashboard` per [`docs/specs/dashboard-shell.md`](specs/dashboard-shell.md), decisions in [`docs/decision.md`](decision.md). PR 1 adds the access gate, the metric catalog and definitions screen, the real metrics the existing tables already support (Wish list in full, people per country, daily joins over 365 days, empty-tree rate, capacity, ceilings, and a lower-bound estimate of new-Owner funnel steps 3–5), the sidebar/⌘K/theme shell rebuilt from prototype D, the `dashboard_sizes()` migration (not yet applied live), and E2E coverage against fixtures. Everything event-based (landing, demo, funnel steps 1/2/6, health, growth) shows "待接入" until PRs 2–4.
+PR #1 (`feat/0002-public`) and PR #2 (`feat/0003-demo-edit`) are merged and live at https://minionai-christmas-tree.vercel.app. Work now is the Dashboard, PR 1 of 4 (`feat/dashboard-shell`): an owner-only `/dashboard` per [`docs/specs/dashboard-shell.md`](specs/dashboard-shell.md), decisions in [`docs/decision.md`](decision.md). PR 1 adds the access gate, the metric catalog and definitions screen, the real metrics the existing tables already support (Wish list in full, people per country, daily joins over 365 days, empty-tree rate, capacity, ceilings, and a lower-bound estimate of new-Owner funnel steps 3–5, replaced in PR 4 by the funnel from Events), the sidebar/⌘K/theme shell rebuilt from prototype D, the `dashboard_sizes()` migration (not yet applied live), and E2E coverage against fixtures. Everything event-based (landing, demo, funnel steps 1/2/6, health, growth) shows "待接入" until PRs 2–4.
 
 PR 1 is merged. PRs 2 and 3 are one branch, `feat/dashboard-events`, per [`docs/specs/dashboard-events.md`](specs/dashboard-events.md), PR #4, reviewed (two rounds, both pass) and approved 2026-12-09. It adds the table `christmas_tree.events` and the one writer `log_event` (rate limits per visitor and site-wide per minute, plus a site-wide cap of 200 000 Events a Los Angeles day), database triggers for Tree and photo Events, the browser sender and `/api/sync` (a batch without a Visitor ID cookie is dropped), server Events (sign-in result, daily job, server errors), Tree views stored with a per-Tree stand-in instead of the visitor, 400-day retention in the daily job (Production only), `events_summary()` for the 记录接入 screen and the Events table on the database capacity row, and the privacy page update (last updated 9 December 2026). Its six migrations `20261209000000`–`20261209050000` were applied live on 2026-12-09 (before the deploy). The other event-based screens stay "待接入" until PR 4.
+
+PR 4 (`feat/dashboard-metrics`) computes every pending metric from Events and the tables in six service_role-only reading functions (landing, Demo tree, health, growth, Delivered trees, funnel; migrations `20261210000000`–`20261210060000`, not yet applied live) and adds Debug mode (`debug=1`: a seeded sample year, nothing read or recorded). The whole new-Owner funnel, steps 1–6, now comes from Events, each step after the one before; the table-based estimate of steps 3–5 is gone. Decisions in [`docs/decision.md`](decision.md), "Dashboard metrics (PR 4)".
 
 ## Decisions
 
@@ -35,7 +37,7 @@ PR 1 is merged. PRs 2 and 3 are one branch, `feat/dashboard-events`, per [`docs/
 
 ## Next
 
-0. Dashboard PR 4: compute the event-based screens (landing, demo, funnel steps 1/2/6, health, growth) from the recorded Events.
+0. Dashboard PR 4: review, then apply its seven migrations live once Kun says so (until then the event-based cards read 迁移未应用).
 0. Set `TREE_HOSTS` (JSON, host → tree slug, e.g. `{"host-a.example":"slugA"}`), `LEGACY_HOSTS` (comma-separated old hosts) and `LEGACY_REDIRECT_TARGET` (absolute URL the old hosts and `/legacy` go to) in the Vercel project's server environment (Production; Preview only if wanted) before the next deploy. Until they are set the dedicated domains show the landing page and the old domain does not redirect. The values stay out of the repo.
 
 1. Open the PR (`feat/0002-public` → `master`, Squash and merge); tag `master` as `v1-github-pages` first.

@@ -53,6 +53,7 @@ Today / 7 days / since launch (2026-12-06), in LA calendar days, change flow num
 
 ### Real vs. pending metrics in PR 1
 Real from existing tables: A1, A2, A3, N3, N4, N13, and funnel steps 3–5 as a lower bound (photos and trees are hard-deleted). Everything else shows "待接入".
+Superseded in PR 4: the whole funnel, steps 1–6, comes from Events (see "The funnel from Events" below); the table-based lower bound is gone.
 
 ### Attention rules
 Capacity ≥80% yellow, ≥100% red. Any US person on the Wish list → yellow. Unreadable sizes → yellow. Empty-tree rate is never coloured.
@@ -87,6 +88,16 @@ Why accepted: the site-wide limits bound how many guesses all callers together g
 ### Database-trigger Events outside all limits (accepted residual)
 Events the database writes itself (Tree and photo triggers, through the writes the site already limits) skip the per-minute limits and the daily cap.
 Why accepted: they come only from writes that have limits of their own (3 Trees per Owner, 20 photos per Tree, 1500 photos site-wide), and turning them away would lose the facts the funnel counts.
+
+## Dashboard metrics (PR 4, 2026-12-10)
+
+### The funnel from Events
+All six steps come from Events. The group is the signed-out Visitor IDs whose first landing view in the window falls on that LA day; each later step counts within 7 days of arriving and after the step before: a sign-in click, an ok `auth_result` with `is_new_user` on the same Visitor ID, that account's first Tree, that Tree's first photo, that Tree's first delivery. A Tree first opened while it was still empty is not delivered in the funnel; a delivery in the same hour as the photo counts (tree views are cut to the hour). This replaces PR 1's table-based lower bound for steps 3–5.
+Why: only Events tie the later steps to the people who arrived; the tables cannot, and photos and Trees are hard-deleted.
+
+### Debug mode's recording start
+Debug mode's sample starts recording 300 days before the day it is made for, the same day on every screen.
+Why: the spec asks Debug mode to show the gap before recording started; with the start on the first day of the 365-day trend, no Event trend would ever draw 未记录. The cost: before late December the sample's Event trends show no Christmas peak (last year's is before the start); the Wish list and the table-based numbers keep the whole year.
 
 ## Not on the Dashboard (metrics doc §never)
 
