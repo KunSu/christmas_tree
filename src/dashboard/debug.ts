@@ -793,8 +793,9 @@ function funnelOf(today: string, landing: LandingRows): FunnelResult {
       const clicked = j.clicks.find((c) => c >= arrival.at && c <= until) ?? null;
       const signedUp = within(j.signUpAt, clicked);
       const tree = within(j.treeAt, signedUp);
-      const photo = tree !== null && j.photoAt !== null && j.photoAt <= until ? j.photoAt : null;
-      const delivered = photo !== null && j.openedAt !== null && j.openedAt <= until ? j.openedAt : null;
+      const photo = within(j.photoAt, tree);
+      // Not before the photo, though in its hour counts: tree views are cut to the hour.
+      const delivered = within(j.openedAt, photo === null ? null : Math.floor(photo / HOUR) * HOUR);
       rows.push({
         day: arrival.day,
         viaDemo: j.demoAt !== null && j.demoAt <= arrival.at,

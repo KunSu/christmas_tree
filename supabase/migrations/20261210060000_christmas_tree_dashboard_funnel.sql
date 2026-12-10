@@ -15,7 +15,10 @@
 --   first_tree       that account's first Tree (its first tree_created ever:
 --                    a later Tree never stands in for it)
 --   first_photo      that Tree's first photo
---   delivered        that Tree Delivered, by the north star's rule
+--   delivered        that Tree Delivered, by the north star's rule, not before
+--                    that photo: a Tree first opened while still empty is
+--                    not delivered here; the same hour as the photo counts
+--                    (tree views are cut to the hour)
 -- "Through the Demo tree" (via_demo): the visitor clicked "Make your own
 -- tree" on the Demo tree before arriving; straight: everyone else.
 --
@@ -26,7 +29,7 @@
 --                    since the step before, among those who reached it (null
 --                    without any), never below 0 (tree views are cut to the
 --                    hour, so a first delivery can look earlier than the
---                    photo, or the Tree, before it)
+--                    photo in its hour)
 --   cohorts          per window, the groups by arrival day, oldest first:
 --                    {day, arrived, clicked_sign_in, signed_up, first_tree,
 --                    first_photo, delivered, in_progress}; in progress while
@@ -114,14 +117,12 @@ begin
   journeys as (
     select j.key, j.visitor_id, j.arrived_at, j.until, (j.arrived_at at time zone 'America/Los_Angeles')::date as day,
            coalesce(m.first_at <= j.arrived_at, false) as via_demo,
-           j.clicked_at, j.signed_up_at, t.tree_id, t.at as tree_at,
-           case when p.at <= j.until then p.at end as photo_at,
-           case when d.delivered_at <= j.until then d.delivered_at end as delivered_at
+           j.clicked_at, j.signed_up_at, t.tree_id, t.at as tree_at, p.at as photo_at, d.delivered_at
       from signed_up j
       left join demo_clicks m on m.visitor_id = j.visitor_id
       left join first_trees t on t.user_id = j.user_id and t.at >= j.signed_up_at and t.at <= j.until
-      left join first_photos p on p.tree_id = t.tree_id
-      left join delivered d on d.tree_id = t.tree_id
+      left join first_photos p on p.tree_id = t.tree_id and p.at >= t.at and p.at <= j.until
+      left join delivered d on d.tree_id = p.tree_id and d.delivered_at >= date_trunc('hour', p.at) and d.delivered_at <= j.until
   ),
   copied as (
     select distinct j.key, j.visitor_id

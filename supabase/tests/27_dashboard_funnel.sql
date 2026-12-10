@@ -7,8 +7,10 @@
 -- arrival: clicked sign in (same Visitor ID), signed up (an ok auth_result
 -- with is_new_user on the same Visitor ID, after that click), that account's
 -- first Tree, that Tree's first photo, that Tree Delivered (the north star's
--- rule). Each step: people and the median seconds since the step before
--- (never below 0: tree views are cut to the hour). The straight path and the
+-- rule). Each step follows the one before: a Tree delivered before its first
+-- photo is not delivered here, unless both fall in the same hour (tree views
+-- are cut to the hour). Each step: people and the median seconds since the
+-- step before (never below 0, for that same hour). The straight path and the
 -- path through the Demo tree (clicked "Make your own tree" on it before
 -- arriving) apart; the groups by arrival day, those younger than 7 full days
 -- in progress; the share of first Trees whose link was copied.
@@ -96,15 +98,15 @@ select tests.opened(tests.t(1), tests.at('2027-01-07', 9, 20));
 select tests.view(tests.v(10), tests.at('2027-01-07', 10));
 select tests.click(tests.v(10), tests.at('2027-01-14', 11));
 -- 2: through the Demo tree: "Make your own tree" there 01-08 09:58, arrives 10:00, clicks 10:30,
--- signs up 10:31, first Tree 01-09 10:31; someone opens it at 10:40 (stored as 10:00, before the
--- Tree was made) before its first photo at 11:31: the time between is 0, not negative.
+-- signs up 10:31, first Tree 01-09 10:31, first photo 11:31; someone opens it at 11:40, stored
+-- as 11:00, before the photo but in its hour: delivered, and the time between is 0, not negative.
 select tests.view(tests.v(2), tests.at('2027-01-08', 9, 50), page => 'demo');
 select tests.make_own(tests.v(2), tests.at('2027-01-08', 9, 58));
 select tests.view(tests.v(2), tests.at('2027-01-08', 10));
 select tests.click(tests.v(2), tests.at('2027-01-08', 10, 30));
 select tests.auth(tests.v(2), tests.u(2), tests.at('2027-01-08', 10, 31), true);
 select tests.created(tests.t(2), tests.u(2), tests.at('2027-01-09', 10, 31));
-select tests.opened(tests.t(2), tests.at('2027-01-09', 10, 40));
+select tests.opened(tests.t(2), tests.at('2027-01-09', 11, 40));
 select tests.photo(tests.t(2), tests.u(2), tests.at('2027-01-09', 11, 31));
 -- 31, 32: sign up 01-09 as an Internal account and as a test account: they stop at the click.
 select tests.view(tests.v(31), tests.at('2027-01-09', 10));
@@ -271,6 +273,32 @@ select tests.ok('the first Trees whose link was copied within the 7 days, beside
 
 select tests.ok('the Internal account ids reach the function: without them that sign-up counts',
   christmas_tree.dashboard_funnel(date '2027-01-20', '{}') -> 'steps' -> 'launch' -> 'all' -> 'signed_up' ->> 'people' = '6');
+
+-- Out of order: 11 arrives Monday 01-11 and makes a Tree, which someone opens that afternoon,
+-- empty; its first photo comes Tuesday morning: not delivered, though both are within the
+-- 7 days. 12's Tree has a photo stored before the Tree itself: no first photo, so not delivered.
+:as_admin
+delete from christmas_tree.events;
+select tests.view(tests.v(11), tests.at('2027-01-11', 10));
+select tests.click(tests.v(11), tests.at('2027-01-11', 10, 1));
+select tests.auth(tests.v(11), tests.u(11), tests.at('2027-01-11', 10, 2), true);
+select tests.created(tests.t(11), tests.u(11), tests.at('2027-01-11', 11));
+select tests.opened(tests.t(11), tests.at('2027-01-11', 15, 10));
+select tests.photo(tests.t(11), tests.u(11), tests.at('2027-01-12', 9));
+select tests.view(tests.v(12), tests.at('2027-01-11', 10));
+select tests.click(tests.v(12), tests.at('2027-01-11', 10, 1));
+select tests.auth(tests.v(12), tests.u(12), tests.at('2027-01-11', 10, 2), true);
+select tests.photo(tests.t(12), tests.u(12), tests.at('2027-01-11', 10, 30));
+select tests.created(tests.t(12), tests.u(12), tests.at('2027-01-11', 11));
+select tests.opened(tests.t(12), tests.at('2027-01-11', 15, 10));
+:as_service
+select christmas_tree.dashboard_funnel(date '2027-01-20', '{}') -> 'steps' -> 'launch' -> 'all' as ordered \gset
+select tests.ok('a step before the step before does not count: an empty Tree opened before its first photo, a photo before its Tree',
+  :'ordered'::jsonb - 'arrived' - 'clicked_sign_in' - 'signed_up' = '{
+    "first_tree":  {"people": 2, "median_seconds": 3480},
+    "first_photo": {"people": 1, "median_seconds": 79200},
+    "delivered":   {"people": 0, "median_seconds": null}}'::jsonb,
+  :'ordered');
 
 -- No Event at all: zeros, no medians, no groups, and the fixed start.
 :as_admin
