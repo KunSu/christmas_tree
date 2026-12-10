@@ -4,3 +4,4 @@
 -- applied to the live project, its line is removed.
 \ir ../migrations/20261210000000_christmas_tree_dashboard_counted.sql
 \ir ../migrations/20261210010000_christmas_tree_dashboard_landing.sql
+\ir ../migrations/20261210020000_christmas_tree_dashboard_demo.sql
