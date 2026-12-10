@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { EVENTS, GROUPS, METRICS, METRIC_BY_KEY, type GroupKey } from '../../../dashboard/catalog';
 import type { DashboardView } from '../../../dashboard/types';
 import { DataStateBadge, StatusMark } from '../Badges';
-import { fmtCapacityPct, fmtInt, fmtPct } from '../format';
+import { eventWindowLabel, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import { definitionAnchor, groupHref } from '../href';
 import Icon from '../Icon';
 import { PendingBody } from '../MetricCard';
@@ -169,6 +169,16 @@ function headline(key: GroupKey, view: DashboardView, windowLabel: string): Head
       return {
         value: fmtInt(view.wishlist.total),
         caption: `人 · ${countries} 个国家/地区 · ${windowLabel}新增 ${fmtInt(view.wishlist.joinsInWindow)}`,
+        state: 'ready',
+        status: statusOf(key),
+      };
+    }
+    case 'landing': {
+      const { landing } = view;
+      if (landing.state === 'unreadable') return { value: null, caption: `读不到（${landing.reason}）`, state: 'ready', status: statusOf(key) };
+      return {
+        value: fmtInt(landing.visitors.signedOut),
+        caption: `位未登录访客（${eventWindowLabel(view.window, landing.recordingStart)}）· 登录点击率 ${fmtPct(landing.signInRate.rate, 1)}`,
         state: 'ready',
         status: statusOf(key),
       };

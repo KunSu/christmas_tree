@@ -158,8 +158,8 @@ function Rest({
   );
 }
 
-/** 首页 and 示例树: everything waits for its numbers to be computed from the Events (PR 4). */
-export function PendingGroup({ group, view, windowLabel, query }: Props & { group: 'landing' | 'demo' }) {
+/** 示例树: everything waits for its numbers to be computed from the Events (PR 4). */
+export function PendingGroup({ group, view, windowLabel, query }: Props & { group: 'demo' }) {
   const metrics = metricsOf(group).sort((a, b) => Number(b.focus) - Number(a.focus));
   return (
     <>

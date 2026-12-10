@@ -7,13 +7,14 @@ import { dashboardQuery } from '../../../components/dashboard/href';
 import Screen, { LoadProblem } from '../../../components/dashboard/Screen';
 import { Definitions, Events } from '../../../components/dashboard/screens/Catalog';
 import Funnel from '../../../components/dashboard/screens/Funnel';
+import Landing from '../../../components/dashboard/screens/Landing';
 import { Growth, Health, PendingGroup } from '../../../components/dashboard/screens/HealthGrowth';
 import Wishlist from '../../../components/dashboard/screens/Wishlist';
 import { dashboardView } from '../view';
 
 const LEADS: Partial<Record<GroupKey, string>> = {
   wishlist: '名单只在这里看，不提供导出。',
-  landing: '首页的访客和登录点击，等页面访问记录接入后才有数。',
+  landing: '有多少人来首页，多少人点了登录。按事件算，从开始记录的那天起。',
   demo: '示例树有没有被看到，看完有没有人去做自己的树。',
   funnel: '一个新访客变成送出礼物的 Owner，中间每一步还剩多少人。',
   health: '容量和限额：在用户被悄悄拒绝之前先看到。',
@@ -67,7 +68,8 @@ export default async function DashboardGroupPage({
       {group.key === 'health' ? <Health {...props} /> : null}
       {group.key === 'growth' ? <Growth {...props} /> : null}
       {group.key === 'events' ? <Events view={view} query={query} /> : null}
-      {group.key === 'landing' || group.key === 'demo' ? <PendingGroup group={group.key} {...props} /> : null}
+      {group.key === 'landing' ? <Landing {...props} /> : null}
+      {group.key === 'demo' ? <PendingGroup group={group.key} {...props} /> : null}
     </Screen>
   );
 }

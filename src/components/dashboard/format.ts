@@ -93,6 +93,14 @@ export function windowDays(window: WindowKey, today: string, launchDay: string):
   return [launchDay, today];
 }
 
+/**
+ * The window's name on an Event-based number: 上线以来 starts on the day
+ * recording started for these, and says so.
+ */
+export function eventWindowLabel(window: WindowKey, recordingStart: string): string {
+  return window === 'launch' ? `${WINDOW_LABEL.launch}（${shortDay(recordingStart)} 开始记录）` : WINDOW_LABEL[window];
+}
+
 /** "12-02 – 12-08", or one day. */
 export function fmtWindowCaption(window: WindowKey, today: string, launchDay: string): string {
   const [from, to] = windowDays(window, today, launchDay);

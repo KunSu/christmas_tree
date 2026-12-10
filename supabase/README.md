@@ -18,6 +18,7 @@ The database half of the public version. Everything lives in schema `christmas_t
 | `rpc('dashboard_sizes')` | service_role | Returns one row `{ db_bytes, storage_bytes }`: `pg_database_size(current_database())` and the sum of every Storage object's `metadata->>'size'` (bucket and owner make no difference, there being only the one bucket). For the dashboard's capacity section; revoked from `anon` and `authenticated`. |
 | `rpc('log_event', { p_events, p_context })` | service_role | Stores a batch of Events (see "Events" below) and answers `{ ok: true, accepted }` or `{ ok: false, reason: 'server_busy' \| 'too_frequent', retry_after }`. Called only by the server (`/api/sync`, the sign-in callback, the daily job, `onRequestError`). |
 | `rpc('events_summary')` | service_role | Per Event name: the count in the last 7 days and the time of the last one (test and bot Events left out); the turned-away counts per LA day and reason; the Events table's size. For the dashboard's 记录接入 screen. |
+| `rpc('dashboard_landing', { p_today, p_internal_ids })` | service_role | The Dashboard's landing group, counted by the shared rules (see "Dashboard reading functions"): signed-out landing visitors with signed-in visitors and page views, sign-in clicks top and bottom, the sign-in click-through rate, for today, the last 7 days and since recording started, plus the signed-out visitors' 365-day series. |
 | `rpc('purge_old_events')` | service_role | Removes Events and turned-away counts older than 400 days, and spent rate windows; returns the counts. Called by the daily job in Production only. |
 | `from('photos').insert({ tree_id, thumb_path, full_path, caption?, signed_by?, taken_on? })` | owner | Leave `position` out: the trigger appends the photo at the end. |
 | `from('photos').update({ caption, signed_by, position })` / `.delete()` | owner | Use `reorder_photos` for reordering, since positions are unique per tree. |
@@ -54,6 +55,24 @@ What the site records about itself (spec: `docs/specs/dashboard-events.md`). `ch
 - **Kept** 400 days (`purge_old_events`, daily job).
 
 Until a migration is applied, the SQL tests run it inside their transaction through `tests/_pending.psql`; remove its line once applied.
+
+## Dashboard reading functions
+
+The Dashboard's Event-based numbers are counted in the database, one function per Dashboard group (`dashboard_landing`, then demo, funnel, health, growth), each `security definer` with `search_path = ''`, revoked from public, anon and authenticated and granted to service_role only, taking `(p_today date, p_internal_ids uuid[])` (the LA day the server considers today, and the Dashboard allowlist) and returning one jsonb document. They share the rules in `migrations/20261210000000_christmas_tree_dashboard_counted.sql`, callable only from inside them:
+
+- `_dashboard_events(p_internal_ids, p_names, p_since)`: the counted Events of those names from LA day `p_since` on, each with its LA `day`. No test, bot or internal Events, browser and server ones from Production only, none by an Internal, test or imported-Tree account, none on a Tree such an account owns (read from the Tree, or from a hard-deleted Tree's `tree_created`). Add metric-specific filters (page, domain, props) on top; never repeat these.
+- `_dashboard_recording_start()`: the first LA day with a non-test Event (2026-12-10 while there is none). Every document carries it as `recording_start`; window `launch` starts there.
+- `_dashboard_windows(p_today, start)`: rows `(key, from_day)` for `today`, `7d`, `launch`. Aggregate per row and `jsonb_object_agg(w.key, …)`, so every windowed value is `{"today": …, "7d": …, "launch": …}`.
+- `_dashboard_series(p_today, start, {day: count})`: 365 days ending today as `[{day, count}]`, `count` null before recording started, 0 on a recorded day without any.
+
+How to add one (copy `dashboard_landing`, its test `tests/22_dashboard_landing.sql` and its TypeScript):
+
+1. A migration with the function, appended to `tests/_pending.psql`, and a rolled-back test file seeding Events for a fixed `p_today`: every metric rule, the windows, the series, privileges and the document's exact keys.
+2. `src/dashboard/types.ts`: the document's type, key for key (snake_case), and its key in `ReadingResults`.
+3. `src/dashboard/readings.ts`: its function name in `READING_FUNCTIONS` and its shape check in `READING_CHECKS` (`shape`, `windowed`, `isSeries`; the compiler asks for every key). The loader then reads it in parallel with the rest, in three states (ok, missing, error), and the test-only fetch hook answers it.
+4. `src/dashboard/debug.ts`: its part of `debugReadings`, from its own `streamFor(today, '<group>')`, counted the way the function counts, with `debugRecordingStart`, `perWindow` and `seriesOf`.
+5. `src/dashboard/metrics.ts`: its view via `readableOf`, so a missing or failed function shows its own cards unreadable (`MetricCard`'s `unreadable`), never 0; the screen labels windows with `eventWindowLabel` and draws series with `DailyChart` (`beforeLabel="未记录"`).
+6. Its catalog entries move to 已有数据 (`dataState: 'ready'`, no `waitsFor`); E2E checks the screen shows the generator's numbers both in Debug mode and through the hook (`failingReadings` makes it fail).
 
 ## Storage
 

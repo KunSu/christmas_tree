@@ -2,7 +2,8 @@ import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
 import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
 import { laDay } from '../src/dashboard/metrics';
-import { fmtBytes } from '../src/components/dashboard/format';
+import { fmtBytes, fmtInt, fmtPct, shortDay } from '../src/components/dashboard/format';
+import type { LandingResult, WindowKey } from '../src/dashboard/types';
 import {
   EVENTS_ARRIVING_NAME,
   EVENTS_BYTES,
@@ -18,6 +19,7 @@ import {
   DASHBOARD_WORDS,
   dashboardOwnerSession,
   debugSnapshotFor,
+  failingReadings,
   signInAs,
   unreachableDatabase,
   withoutAddress,
@@ -309,7 +311,7 @@ test.describe('Debug mode', () => {
     await expect(banner(page)).toBeVisible();
 
     // An Event chip on a 待接入 card.
-    await nav(page).getByRole('link', { name: '首页', exact: true }).click();
+    await nav(page).getByRole('link', { name: '示例树', exact: true }).click();
     await page.getByRole('main').getByRole('link', { name: /page_view/ }).first().click();
     await expect(page).toHaveURL(/\/dashboard\/events\?window=launch&debug=1#event-page_view$/);
     await expect(banner(page)).toBeVisible();
@@ -391,6 +393,86 @@ test.describe('Debug mode', () => {
     await page.goto('about:blank');
     expect(await capturedWrites(vid)).toEqual([]);
   });
+});
+
+/**
+ * The landing group from its reading function. The fixture build's hook
+ * answers it with Debug mode's generator output for the same day, so the real
+ * reading path must show exactly the numbers Debug mode shows (without the
+ * banner), and a failing function must show its cards unreadable, never 0.
+ */
+test.describe('首页, from Events', () => {
+  const banner = (page: Page) => page.getByRole('note', { name: '示例数据' });
+  let landing: LandingResult;
+  test.beforeAll(async () => {
+    const sample = await debugSnapshotFor(laDay(new Date()));
+    if (sample.readings.landing.state !== 'ok') throw new Error('the generator has no landing reading');
+    landing = sample.readings.landing.result;
+  });
+
+  async function expectLandingNumbers(page: Page, window: WindowKey) {
+    const visitors = landing.visitors[window];
+    const card = page.locator('#visitors');
+    await expect(card.getByText('已有数据')).toBeVisible();
+    await expect(card.getByText(`${fmtInt(visitors.signed_out)}位未登录访客`)).toBeVisible();
+    await expect(card.getByRole('definition').nth(0)).toHaveText(fmtInt(visitors.signed_in));
+    await expect(card.getByRole('definition').nth(1)).toHaveText(fmtInt(visitors.page_views));
+
+    const clicks = page.locator('#sign-in-clicks');
+    const rows = clicks.getByRole('row');
+    const { hero, footer, all } = landing.sign_in_clicks[window];
+    await expect(rows.filter({ hasText: '首屏的按钮' })).toHaveText(`首屏的按钮${fmtInt(hero.people)}${fmtInt(hero.clicks)}`);
+    await expect(rows.filter({ hasText: '页面底部的按钮' })).toHaveText(`页面底部的按钮${fmtInt(footer.people)}${fmtInt(footer.clicks)}`);
+    await expect(rows.filter({ hasText: '合计' })).toHaveText(`合计${fmtInt(all.people)}${fmtInt(all.clicks)}`);
+
+    const rate = landing.sign_in_rate[window];
+    const rateCard = page.locator('#sign-in-rate');
+    await expect(rateCard.getByText(fmtPct(rate.visitors ? rate.clicked / rate.visitors : null, 1), { exact: true })).toBeVisible();
+    await expect(rateCard.getByText(`${fmtInt(rate.visitors)} 位未登录访客里，${fmtInt(rate.clicked)} 位点了登录。`)).toBeVisible();
+  }
+
+  test('Debug mode shows the generator’s landing numbers, the trend and when recording started', async ({ page }) => {
+    await openDashboard(page, '/dashboard/landing?debug=1');
+    await expect(banner(page)).toBeVisible();
+    await expectLandingNumbers(page, '7d');
+    await expect(page.locator('#visitors').getByRole('img', { name: /每日未登录访客人数柱状图/ })).toBeVisible();
+
+    await page.goto('/dashboard/landing?window=launch&debug=1');
+    await expectLandingNumbers(page, 'launch');
+    await expect(page.locator('#visitors').getByText(`上线以来（${shortDay(landing.recording_start)} 开始记录）`)).toBeVisible();
+  });
+
+  test('without Debug mode the real reading path shows the same numbers, without the banner', async ({ page }) => {
+    const problems = watchForErrors(page);
+    for (const window of ['today', '7d', 'launch'] as const) {
+      await openDashboard(page, `/dashboard/landing?window=${window}`);
+      await expect(banner(page)).toHaveCount(0);
+      await expectLandingNumbers(page, window);
+    }
+    await page.goto('/dashboard');
+    const row = page.getByRole('main').getByRole('link', { name: /有人来吗/ });
+    await expect(row).toContainText(`${fmtInt(landing.visitors['7d'].signed_out)}位未登录访客`);
+    expect(problems).toEqual([]);
+  });
+
+  for (const [state, reason, what] of [['missing', '迁移未应用', 'not applied yet'], ['error', '读取失败', 'failing']] as const) {
+    test(`a function ${what} marks only its own cards unreadable, never 0`, async ({ page }) => {
+      await failingReadings(page.context(), { landing: state });
+      await openDashboard(page, '/dashboard/landing');
+      for (const id of ['#visitors', '#sign-in-clicks', '#sign-in-rate']) {
+        const card = page.locator(id);
+        await expect(card.getByText('读不到', { exact: true }), id).toBeVisible();
+        await expect(card.getByText(reason === '迁移未应用' ? /迁移未应用/ : /出错了/), id).toBeVisible();
+        await expect(card.getByText(/位未登录访客|^0$|%/), id).toHaveCount(0);
+      }
+      await expect(page.getByRole('main').getByRole('link', { name: /page_view/ })).toHaveCount(0);
+      await page.goto('/dashboard');
+      await expect(page.getByRole('main').getByRole('link', { name: /有人来吗/ })).toContainText(`读不到（${reason}）`);
+      // The other reads are untouched.
+      await page.goto('/dashboard/wishlist');
+      await expect(page.getByRole('cell', { name: WISHLIST_NEWEST.email, exact: true }).first()).toBeVisible();
+    });
+  }
 });
 
 test('on a phone the groups sit in a drawer', { tag: '@iphone' }, async ({ page, isMobile }) => {

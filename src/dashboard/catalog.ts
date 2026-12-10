@@ -184,28 +184,32 @@ export const METRICS: readonly MetricDef[] = [
   }),
 
   metric('landingVisitors', 'landing', '首页访客', 'visitors', {
-    dataState: 'pending',
-    waitsFor: ['page_view'],
-    definition: '首页的访客数：未登录访客的 UV 作为主数，另外列出已登录访客的 UV 和总 PV。',
+    dataState: 'ready',
+    definition: '首页的访客数：未登录访客的 UV 作为主数，另外列出已登录访客的 UV 和总 PV；附过去 365 天每天的未登录访客数。',
     caveats: [
       '已登录的人在首页看到的是去"我的树"的入口，没有登录按钮，所以不计入点击率的分母。',
-      '专属域名的首页直接显示那棵树，不算一次首页浏览。',
+      '专属域名的首页直接显示那棵树，不算一次首页浏览：只算主域名。',
       '登录失败跳回首页，不算一次新的首页浏览。',
+      '"上线以来"从开始记录的那天算起（2026-12-10）；那之前没有记录，趋势图上画成空白、标"未记录"，不是 0。',
     ],
-    source: '读取浏览事件（已在记录，这个数还没按记录算出来）。',
+    source: '读取首页的浏览事件，由数据库函数按窗口算好。',
   }),
   metric('landingSignInClicks', 'landing', '点登录', 'sign-in-clicks', {
-    dataState: 'pending',
-    waitsFor: ['click_sign_in'],
+    dataState: 'ready',
     definition: '点击登录按钮的访客数和点击次数，按出现在首屏还是页面底部拆开统计。',
-    caveats: ['首页上有两处登录按钮，分别统计。'],
-    source: '读取点击事件（已在记录，这个数还没按记录算出来）。',
+    caveats: [
+      '首页上有两处登录按钮，分别统计；同一个人两处都点过，合计里只算一个人。',
+      '"上线以来"从开始记录的那天算起。',
+    ],
+    source: '读取点登录事件，由数据库函数按窗口算好。',
   }),
   metric('landingSignInRate', 'landing', '登录点击率', 'sign-in-rate', {
-    dataState: 'pending',
-    waitsFor: ['page_view', 'click_sign_in'],
-    definition: '首页登录按钮的点击率：点过登录的未登录访客数除以首页未登录访客数。',
-    caveats: ['点击不等于登录成功，要和"登录成功率"放在一起看，才能分清是按钮没人点，还是登录流程本身出了问题。'],
+    dataState: 'ready',
+    definition: '首页登录按钮的点击率：同一窗口里点过登录的首页未登录访客数，除以首页未登录访客数。',
+    caveats: [
+      '点击不等于登录成功，要和"登录成功率"放在一起看，才能分清是按钮没人点，还是登录流程本身出了问题。',
+      '分子分母都只算未登录访客：点了登录、却没有一次未登录首页浏览的人不进分子。',
+    ],
     source: '由首页访客和点登录两项推算。',
   }),
 
@@ -420,7 +424,7 @@ export const EVENTS: readonly EventDef[] = [
 export const GENERAL_RULES: readonly { term: string; text: string }[] = [
   {
     term: '时区与窗口',
-    text: '所有指标按 America/Los_Angeles 的自然日计算。默认给三个窗口：今天、近 7 天、上线以来（2026-12-06 起）。日度趋势以今天为终点，展示过去 365 天，上线前的日子记为 0。',
+    text: '所有指标按 America/Los_Angeles 的自然日计算。默认给三个窗口：今天、近 7 天、上线以来（2026-12-06 起；按事件算的数从开始记录的那天起，2026-12-10）。日度趋势以今天为终点，展示过去 365 天：上线前的日子记为 0；按事件算的趋势里，开始记录之前的日子画成空白、标"未记录"，不是 0。',
   },
   {
     term: 'UV',
