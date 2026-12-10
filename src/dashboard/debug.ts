@@ -274,9 +274,10 @@ function eventsSummaryOf(today: string): EventsSummaryReading {
 /**
  * The day recording started, in the sample: every reading function's
  * `recording_start`, so 上线以来 and the "not recorded" gap agree across
- * screens. For now the first day of the sample year (a full year to look at).
+ * screens. 300 days before today (the spec's "about 300 days ago"), so every
+ * 365-day Event trend draws its not-recorded gap before it.
  */
-export const debugRecordingStart = (today: string): string => yearOf(today)[0];
+export const debugRecordingStart = (today: string): string => addDays(today, -300);
 
 /** The three windows' first days, as the database's `_dashboard_windows`. */
 function windowsOf(today: string): Windowed<string> {
@@ -595,6 +596,11 @@ function growthMoreOf(today: string): GrowthMoreResult {
   const days = yearOf(today).filter((day) => day >= start);
   const share = (day: string) => (day === today ? 1 / 24 : 1);
   const many = (day: string, base: number) => Math.round(countOn(rng, day, base) * share(day));
+  /** Under one a day: rounding would leave none outside December, so the fraction is a chance. */
+  const few = (day: string, base: number) => {
+    const expected = base * busyness(day) * share(day);
+    return Math.floor(expected) + (rng() < expected % 1 ? 1 : 0);
+  };
 
   type Attempt = { day: string; page: ScenePage; device: SceneDevice; result: 'ok' | 'unsupported' | 'not_ready_15s' | null; ms: number };
   const attempts: Attempt[] = [];
@@ -617,7 +623,7 @@ function growthMoreOf(today: string): GrowthMoreResult {
       pins.push({ day, ok, locked: !ok && rng() < 0.3 });
     }
     for (const [kind, base] of [['soft', 0.4], ['permanent', 0.2], ['purge', 0.15], ['restored', 0.1]] as const) {
-      for (let k = many(day, base); k > 0; k--) deletions.push({ day, kind });
+      for (let k = few(day, base); k > 0; k--) deletions.push({ day, kind });
     }
     for (let k = many(day, 1.5); k > 0; k--) {
       const back: string[] = [];

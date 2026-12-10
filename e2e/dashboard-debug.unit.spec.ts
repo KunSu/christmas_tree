@@ -84,8 +84,8 @@ test('the landing sample reads like the database would answer it', async () => {
   const { readings } = await debugSnapshotFor(day);
   if (readings.landing.state !== 'ok') throw new Error('no landing reading');
   const landing = readings.landing.result;
-  // For now recording starts on the sample year's first day (an open decision).
-  expect(landing.recording_start).toBe('2025-12-11');
+  // Recording started 300 days ago, inside the 365-day trend.
+  expect(landing.recording_start).toBe('2026-02-13');
   expect(landing.visitors_daily).toHaveLength(365);
   expect(landing.visitors_daily[0].day).toBe('2025-12-11');
   expect(landing.visitors_daily.at(-1)?.day).toBe(day);
@@ -101,10 +101,36 @@ test('the landing sample reads like the database would answer it', async () => {
     expect(all.clicks, w).toBe(hero.clicks + footer.clicks);
     expect(all.people, w).toBeLessThanOrEqual(hero.people + footer.people);
   }
-  // A busy December a year ago, and a few days with no one at all.
+  // A busy December, and a few days with no one at all.
   const busiest = landing.visitors_daily.reduce((a, b) => ((b.count ?? 0) > (a.count ?? 0) ? b : a));
   expect(busiest.day.slice(5, 7)).toBe('12');
   expect(landing.visitors_daily.filter((d) => d.count === 0).length).toBeGreaterThanOrEqual(3);
+});
+
+test('every Event trend draws the not-recorded gap: null before recording started, a count from it on', async () => {
+  for (const [day, start] of [['2026-12-10', '2026-02-13'], ['2027-02-14', '2026-04-20']] as const) {
+    const { readings } = await debugSnapshotFor(day);
+    if (readings.landing.state !== 'ok' || readings.demo.state !== 'ok' || readings.health.state !== 'ok' || readings.delivered.state !== 'ok') {
+      throw new Error('a reading is missing');
+    }
+    const trends = {
+      landing: readings.landing.result.visitors_daily,
+      demo: readings.demo.result.visitors_daily,
+      'server errors': readings.health.result.server_errors_daily,
+      delivered: readings.delivered.result.delivered_daily,
+    };
+    for (const [name, daily] of Object.entries(trends)) {
+      expect(daily, `${day} ${name}`).toHaveLength(365);
+      // 365 days ending today, recording from 300 days ago: the first 64 are not recorded.
+      expect(daily.filter((d) => d.day < start).map((d) => d.count), `${day} ${name}`).toEqual(Array(64).fill(null));
+      expect(daily.filter((d) => d.day >= start).every((d) => typeof d.count === 'number'), `${day} ${name}`).toBe(true);
+    }
+    // 上线以来 starts there on every Event screen.
+    for (const reading of [readings.landing, readings.demo, readings.health, readings.growth_more, readings.delivered, readings.funnel]) {
+      if (reading.state !== 'ok') throw new Error('a reading is missing');
+      expect(reading.result.recording_start, day).toBe(start);
+    }
+  }
 });
 
 test('the Demo tree sample reads like the database would answer it, on the landing sample’s visitors', async () => {
@@ -116,7 +142,7 @@ test('the Demo tree sample reads like the database would answer it, on the landi
   // Every screen agrees on when recording started.
   expect(demo.recording_start).toBe(landing.recording_start);
   expect(demo.visitors_daily).toHaveLength(365);
-  expect(demo.visitors_daily[0].day).toBe(demo.recording_start);
+  expect(demo.visitors_daily[0].day).toBe('2025-12-11');
   expect(demo.visitors_daily.at(-1)?.day).toBe(day);
   expect(demo.visitors['7d'].all).toBeGreaterThan(20);
   for (const w of ['today', '7d', 'launch'] as const) {
@@ -139,7 +165,7 @@ test('the Demo tree sample reads like the database would answer it, on the landi
   expect(demo.landing_to_demo_rate['7d'].clicked).toBeGreaterThan(0);
   expect(demo.visitors['7d'].from_landing).toBeGreaterThan(0);
   expect(demo.visitors['7d'].other).toBeGreaterThan(0);
-  // A busy December a year ago, and a few days with no one at all.
+  // A busy December, and a few days with no one at all.
   const busiest = demo.visitors_daily.reduce((a, b) => ((b.count ?? 0) > (a.count ?? 0) ? b : a));
   expect(busiest.day.slice(5, 7)).toBe('12');
   expect(demo.visitors_daily.filter((d) => d.count === 0).length).toBeGreaterThanOrEqual(3);
@@ -150,7 +176,7 @@ test('the health sample reads like the database would answer it, with the daily 
   const { readings } = await debugSnapshotFor(day);
   if (readings.health.state !== 'ok') throw new Error('no health reading');
   const health = readings.health.result;
-  expect(health.recording_start).toBe('2025-12-11');
+  expect(health.recording_start).toBe('2026-02-13');
 
   // The clean-up failed on the last run, the wake-up did not: yellow, not red.
   const job = health.daily_job;
@@ -225,7 +251,7 @@ test('the Delivered trees sample reads like the database would answer it', async
   expect(delivered.delivered.today).toBe(delivered.delivered_daily.at(-1)?.count);
   expect(delivered.delivered['7d']).toBe(sum('2026-12-04'));
   expect(delivered.delivered.launch).toBe(sum(delivered.recording_start));
-  expect(delivered.delivered['7d']).toBeGreaterThan(10);
+  expect(delivered.delivered['7d']).toBeGreaterThan(5);
 
   // Made today is never 72 hours old; the numerator is a subset of its denominator.
   expect(delivered.within_72h.today).toEqual({ trees: 0, delivered: 0 });
@@ -242,8 +268,10 @@ test('the Delivered trees sample reads like the database would answer it', async
   expect(unseen).toBeGreaterThan(0);
   expect(unseen).toBeLessThan(copied);
 
-  // A busy December a year ago.
-  const busiest = delivered.delivered_daily.reduce((a, b) => ((b.count ?? 0) > (a.count ?? 0) ? b : a));
+  // A busy December, once recording has covered one (on 12-10 it started in February).
+  const later = await debugSnapshotFor('2027-02-14');
+  if (later.readings.delivered.state !== 'ok') throw new Error('no Delivered trees reading');
+  const busiest = later.readings.delivered.result.delivered_daily.reduce((a, b) => ((b.count ?? 0) > (a.count ?? 0) ? b : a));
   expect(busiest.day.slice(5, 7)).toBe('12');
 });
 

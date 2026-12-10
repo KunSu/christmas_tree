@@ -1,7 +1,7 @@
 import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
 import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
-import { laDay } from '../src/dashboard/metrics';
+import { addDays, laDay } from '../src/dashboard/metrics';
 import { fmtBytes, fmtHours, fmtInt, fmtMs, fmtPct, shortDay } from '../src/components/dashboard/format';
 import type { DeliveredResult, DemoResult, FunnelPath, FunnelResult, GrowthMoreResult, HealthResult, LandingResult, WindowKey } from '../src/dashboard/types';
 import {
@@ -433,6 +433,14 @@ test.describe('首页, from Events', () => {
     await page.goto('/dashboard/landing?window=launch&debug=1');
     await expectLandingNumbers(page, 'launch');
     await expect(page.locator('#visitors').getByText(`上线以来（${shortDay(landing.recording_start)} 开始记录）`)).toBeVisible();
+
+    // The trend's days before recording started are a gap marked 未记录, never zeros.
+    const card = page.locator('#visitors');
+    await card.getByRole('button', { name: '全年' }).click();
+    await card.getByText(/查看数据表/).click();
+    const row = (day: string) => card.getByRole('row').filter({ hasText: day });
+    await expect(row(addDays(landing.recording_start, -1))).toHaveText(`${addDays(landing.recording_start, -1)}未记录未记录`);
+    await expect(row(landing.recording_start)).not.toContainText('未记录');
   });
 
   test('without Debug mode the real reading path shows the same numbers, without the banner', async ({ page }) => {
