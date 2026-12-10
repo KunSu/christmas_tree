@@ -19,7 +19,8 @@
 --                     device is in no row.
 --   pin               PIN friction per visitor and Tree (the per-Tree stand-in;
 --                     never the Owner's): shown = pairs that saw the PIN page,
---                     ok = those of them that got it right in the window,
+--                     ok = those of them that got it right in the window, at
+--                     or after first seeing it (both are cut to the hour),
 --                     locked = pairs whose try locked the Tree
 --   pin_locked_now    counted Trees, not deleted, locked right now (the table)
 --   deletions         Delete (soft), Delete permanently (permanent), the 30-day
@@ -29,7 +30,7 @@
 --                     the Trees table, the earlier) is at least 7 LA days old
 --                     today; returned = those of them with an Owner-side Event
 --                     (photo_added, copy_link, a view of their own pages) in
---                     the window, on another LA day than that first Tree's
+--                     the window, on an LA day after that first Tree's
 create function christmas_tree.dashboard_growth_more(p_today date, p_internal_ids uuid[])
 returns jsonb
 language plpgsql
@@ -87,12 +88,14 @@ begin
 
   -- PIN friction: one pair per Tree and per-Tree visitor stand-in.
   pins as (
-    select e.day, e.tree_id, e.tree_visitor, e.props ->> 'result' as result
+    select e.day, e.ts, e.tree_id, e.tree_visitor, e.props ->> 'result' as result
       from ev e
      where e.name = 'pin_result' and e.tree_visitor is not null and e.by_owner is not true
   ),
   pin_pairs as (
-    select w.key, bool_or(p.result = 'shown') as shown, bool_or(p.result = 'ok') as ok, bool_or(p.result = 'locked') as locked
+    select w.key, bool_or(p.result = 'shown') as shown,
+           coalesce(max(p.ts) filter (where p.result = 'ok') >= min(p.ts) filter (where p.result = 'shown'), false) as ok,
+           bool_or(p.result = 'locked') as locked
       from windows w
       join pins p on p.day between w.from_day and p_today
      group by w.key, p.tree_id, p.tree_visitor
@@ -154,7 +157,7 @@ begin
                'eligible', (select count(*) from eligible),
                'returned', (select count(*) from eligible o
                              where exists (select 1 from owner_days d
-                                            where d.owner = o.owner and d.day <> o.first_day
+                                            where d.owner = o.owner and d.day > o.first_day
                                               and d.day between w.from_day and p_today))))
         from windows w)
   ) into v_doc;

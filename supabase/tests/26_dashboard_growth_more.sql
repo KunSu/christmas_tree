@@ -109,11 +109,12 @@ values ('scene_load', (date '2027-01-20' + interval '11 hours') at time zone 'Am
 
 -- ---------------------------------------------------------------- PIN
 
--- One pin_result at 10:00 LA on `day` for visitor `v` on Tree `tree`.
-create function tests.pin(tree uuid, v text, day date, result text, by_owner boolean default false, test boolean default false)
+-- One pin_result at 10:00 LA (or the given hour) on `day` for visitor `v` on Tree `tree`.
+create function tests.pin(tree uuid, v text, day date, result text, by_owner boolean default false, test boolean default false,
+                          hour int default 10)
 returns void language sql as $$
   insert into christmas_tree.events (name, ts, source, tree_id, tree_visitor, by_owner, props, env, domain_kind, device, is_test)
-  values ('pin_result', (day::timestamp + interval '10 hours') at time zone 'America/Los_Angeles', 'browser', tree,
+  values ('pin_result', (day + make_interval(hours => hour)) at time zone 'America/Los_Angeles', 'browser', tree,
           'visitor-' || v, by_owner, jsonb_build_object('result', result), 'production', 'main', 'mobile', test)
 $$;
 -- Today on t1: v1 got it right after a wrong try, v2 got locked, v5 saw it twice and left.
@@ -125,6 +126,9 @@ select tests.pin(:'t1', '2', date '2027-01-20', 'wrong');
 select tests.pin(:'t1', '2', date '2027-01-20', 'locked');
 select tests.pin(:'t1', '5', date '2027-01-20', 'shown');
 select tests.pin(:'t1', '5', date '2027-01-20', 'shown');
+-- v8's ok came an hour before the PIN page showed: shown, not got right after seeing it.
+select tests.pin(:'t1', '8', date '2027-01-20', 'ok', hour => 9);
+select tests.pin(:'t1', '8', date '2027-01-20', 'shown');
 -- 01-16 on t1: v3 right, v4 gave up. 01-12 on t2: the same visitor as v1, another pair.
 select tests.pin(:'t1', '3', date '2027-01-16', 'shown');
 select tests.pin(:'t1', '3', date '2027-01-16', 'ok');
@@ -180,6 +184,7 @@ $$;
 -- o1: first Tree 01-10, copied a link 01-18. o2: first Tree 01-11, back only that
 -- same day, and on the Demo tree (not an Owner page) 01-15. o3: first Tree 01-12,
 -- a photo today. o4: first Tree 01-15, too young, active today.
+-- o5: on Your trees 01-10, first Tree only 01-12, never back: not returned.
 -- A (Trees table only, first made 01-05): Your trees 01-19. B (t3): nothing.
 select tests.db_ev('tree_created', date '2027-01-10', gen_random_uuid(), :o1);
 select tests.owner_ev('copy_link', date '2027-01-18', :o1);
@@ -192,6 +197,9 @@ select tests.db_ev('photo_added', date '2027-01-20', gen_random_uuid(), :o3);
 select tests.db_ev('tree_created', date '2027-01-15', gen_random_uuid(), :o4);
 select tests.owner_ev('copy_link', date '2027-01-20', :o4);
 select tests.owner_ev('page_view', date '2027-01-19', :user_a, 'trees');
+\set o5 '''26262626-0000-4000-e000-000000000005'''
+select tests.owner_ev('page_view', date '2027-01-10', :o5, 'trees');
+select tests.db_ev('tree_created', date '2027-01-12', gen_random_uuid(), :o5);
 -- Not counted: the Internal account, back today.
 select tests.db_ev('tree_created', date '2027-01-10', :'ti', :internal);
 select tests.owner_ev('copy_link', date '2027-01-20', :internal);
@@ -248,9 +256,9 @@ select tests.ok('scene since recording started',
 
 select tests.ok('PIN pairs (visitor x Tree): saw it, then got it right; got locked',
   :'doc'::jsonb -> 'pin' = '{
-    "today":  {"shown": 3, "ok": 1, "locked": 1},
-    "7d":     {"shown": 5, "ok": 2, "locked": 1},
-    "launch": {"shown": 6, "ok": 3, "locked": 1}}'::jsonb,
+    "today":  {"shown": 4, "ok": 1, "locked": 1},
+    "7d":     {"shown": 6, "ok": 2, "locked": 1},
+    "launch": {"shown": 7, "ok": 3, "locked": 1}}'::jsonb,
   :'doc'::jsonb ->> 'pin');
 select tests.ok('Trees locked right now: a counted Tree that is not deleted, from the table',
   (:'doc'::jsonb ->> 'pin_locked_now')::int - (:'base'::jsonb ->> 'pin_locked_now')::int = 1);
@@ -262,13 +270,13 @@ select tests.ok('Delete, Delete permanently, clean-up and Restore per window',
     "launch": {"soft": 3, "permanent": 2, "purge": 1, "restored": 1}}'::jsonb,
   :'doc'::jsonb ->> 'deletions');
 
-select tests.ok('returning Owners: first Tree at least 7 days old, an Owner-side Event on another day in the window',
+select tests.ok('returning Owners: first Tree at least 7 days old, an Owner-side Event on a later day in the window',
   (select jsonb_object_agg(w, jsonb_build_object(
             'eligible', (:'doc'::jsonb -> 'returning_owners' -> w ->> 'eligible')::int
                         - (:'base'::jsonb -> 'returning_owners' -> w ->> 'eligible')::int,
             'returned', (:'doc'::jsonb -> 'returning_owners' -> w ->> 'returned')::int))
      from unnest(array['today', '7d', 'launch']) w)
-  = '{"today": {"eligible": 5, "returned": 1}, "7d": {"eligible": 5, "returned": 3}, "launch": {"eligible": 5, "returned": 3}}'::jsonb,
+  = '{"today": {"eligible": 6, "returned": 1}, "7d": {"eligible": 6, "returned": 3}, "launch": {"eligible": 6, "returned": 3}}'::jsonb,
   :'doc'::jsonb ->> 'returning_owners');
 
 select tests.ok('without its id, the Internal account''s Events and Tree count',

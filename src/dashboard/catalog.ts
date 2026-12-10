@@ -409,7 +409,7 @@ export const METRICS: readonly MetricDef[] = [
   }),
   metric('pinFriction', 'growth', 'PIN 摩擦', 'pin-friction', {
     dataState: 'ready',
-    definition: 'PIN 摩擦：以访客和树的组合为单位，看到 PIN 页面的组合中在同一窗口里输对的比例，以及触发锁定的组合数；另外给出当前被锁定的树数。',
+    definition: 'PIN 摩擦：以访客和树的组合为单位，看到 PIN 页面的组合中在同一窗口里、看到之后输对的比例，以及触发锁定的组合数；另外给出当前被锁定的树数。',
     caveats: [
       '锁定的组合多，往往说明 Owner 给错了 PIN，或者没有把 PIN 告诉对方；这些树永远到不了"被送达"这一步。',
       '同一个访客在同一棵树上不管试了几次都只算一组；Owner 自己不算。',
@@ -438,7 +438,7 @@ export const METRICS: readonly MetricDef[] = [
   }),
   metric('returningOwners', 'growth', '回访 Owner', 'returning-owners', {
     dataState: 'ready',
-    definition: '回访 Owner：第一次建树已满 7 天的 Owner 中，在这个窗口里、建树当天之外的另一个自然日有过 Owner 侧动作（加照片、复制链接、打开自己的页面）的比例。',
+    definition: '回访 Owner：第一次建树已满 7 天的 Owner 中，在这个窗口里、第一次建树那天之后的某个自然日有过 Owner 侧动作（加照片、复制链接、打开自己的页面）的比例。',
     caveats: [
       '不能用最近一次登录时间：那个字段每次都会被覆盖，而登录状态会一直续期，回访的人不一定会再走一次登录流程。',
       '分母是今天为止第一棵树已满 7 天的所有 Owner，不随窗口变；窗口只决定看哪几天有没有回来。',
