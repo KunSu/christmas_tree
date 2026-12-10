@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { groupBySlug, type GroupKey } from '../../../dashboard/catalog';
-import { requireDashboardOwner } from '../../../dashboard/gate';
+import { debugModeOn, requireDashboardOwner } from '../../../dashboard/gate';
 import { parseWindow } from '../../../dashboard/metrics';
 import { WINDOW_LABEL } from '../../../components/dashboard/format';
 import { dashboardQuery } from '../../../components/dashboard/href';
@@ -36,14 +36,15 @@ export default async function DashboardGroupPage({
   if (!group || group.key === 'overview') notFound();
 
   const window = parseWindow(sp.window);
-  const query = dashboardQuery({ window, debug: false });
+  const debug = await debugModeOn(owner);
+  const query = dashboardQuery({ window, debug });
   const windowLabel = WINDOW_LABEL[window];
   const lead = LEADS[group.key];
 
   // This screen comes from the catalog alone, with no data to read.
   if (group.key === 'definitions') {
     return (
-      <Screen group={group} window={window} days={null} lead={lead}>
+      <Screen group={group} window={window} debug={debug} days={null} lead={lead}>
         <Definitions query={query} />
       </Screen>
     );
@@ -52,7 +53,7 @@ export default async function DashboardGroupPage({
   const result = await dashboardView(owner, window);
   if (result.state !== 'ok') {
     return (
-      <Screen group={group} window={window} days={null} lead={lead}>
+      <Screen group={group} window={window} debug={debug} days={null} lead={lead}>
         <LoadProblem state={result.state} />
       </Screen>
     );
@@ -60,7 +61,7 @@ export default async function DashboardGroupPage({
   const { view } = result;
   const props = { view, windowLabel, query };
   return (
-    <Screen group={group} window={window} days={view} lead={lead}>
+    <Screen group={group} window={window} debug={debug} days={view} lead={lead}>
       {group.key === 'wishlist' ? <Wishlist {...props} /> : null}
       {group.key === 'funnel' ? <Funnel {...props} /> : null}
       {group.key === 'health' ? <Health {...props} /> : null}

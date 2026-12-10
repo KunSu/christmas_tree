@@ -1,6 +1,7 @@
 import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
 import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
+import { laDay } from '../src/dashboard/metrics';
 import { fmtBytes } from '../src/components/dashboard/format';
 import {
   EVENTS_ARRIVING_NAME,
@@ -16,10 +17,13 @@ import {
   cookieHeader,
   DASHBOARD_WORDS,
   dashboardOwnerSession,
+  debugSnapshotFor,
   signInAs,
+  unreachableDatabase,
   withoutAddress,
   type SessionCookies,
 } from './support/dashboard';
+import { capturedWrites, giveVisitorId } from './support/events';
 import { TREE_A_HOST } from './support/hosts';
 import { expect, test } from './support/test';
 
@@ -34,14 +38,17 @@ import { expect, test } from './support/test';
  */
 test.describe.configure({ mode: 'default' });
 
-const DASHBOARD_PATHS = ['/dashboard', '/dashboard/wishlist'];
+const DASHBOARD_PATHS = ['/dashboard', '/dashboard/wishlist', '/dashboard?debug=1', '/dashboard/wishlist?window=today&debug=1'];
 
-/** An address the site has never had, with as many segments as `path`. */
-const unknownLike = (path: string) =>
-  path
+/** An address the site has never had, with as many segments as `path` and the same search. */
+const unknownLike = (path: string) => {
+  const [pathname, search] = path.split('?');
+  const other = pathname
     .split('/')
     .map((s, i) => (s ? `no-such-page-${i}` : s))
     .join('/');
+  return search === undefined ? other : `${other}?${search}`;
+};
 
 /** Headers a visitor could compare between two 404s (not the per-response ones). */
 function comparableHeaders(res: APIResponse) {
@@ -71,7 +78,7 @@ async function expectRefusedLikeUnknown(
 
   const body = await refused.text();
   for (const word of DASHBOARD_WORDS) expect(body, `refused ${path} mentions ${word}`).not.toContain(word);
-  expect(withoutAddress(body, path)).toBe(withoutAddress(await unknown.text(), other));
+  expect(withoutAddress(body, path.split('?')[0])).toBe(withoutAddress(await unknown.text(), other.split('?')[0]));
 }
 
 let owner: SessionCookies;
@@ -254,6 +261,135 @@ test.describe('the allowlisted account', () => {
 
     await expect(page.getByText(fmtBytes(EVENTS_BYTES), { exact: true })).toBeVisible();
     expect(problems).toEqual([]);
+  });
+});
+
+test.describe('Debug mode', () => {
+  const banner = (page: Page) => page.getByRole('note', { name: '示例数据' });
+  const toggle = (page: Page) => page.getByRole('link', { name: 'Debug mode', exact: true });
+  const nav = (page: Page) => page.getByRole('navigation', { name: '看板导航' });
+
+  test('the switch at the top right turns it on for the same screen and window, and off again', async ({ page }) => {
+    await openDashboard(page, '/dashboard/funnel?window=today');
+    await expect(banner(page)).toHaveCount(0);
+    await expect(toggle(page)).toHaveAttribute('data-state', 'off');
+
+    await toggle(page).click();
+    await expect(page).toHaveURL(/\/dashboard\/funnel\?window=today&debug=1$/);
+    await expect(banner(page)).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('data-state', 'on');
+
+    await toggle(page).click();
+    await expect(page).toHaveURL(/\/dashboard\/funnel\?window=today$/);
+    await expect(banner(page)).toHaveCount(0);
+    await expect(toggle(page)).toHaveAttribute('data-state', 'off');
+    await expect(nav(page).getByRole('link', { name: '健康', exact: true })).toHaveAttribute('href', '/dashboard/health?window=today');
+  });
+
+  test('stays on through the sidebar, the window switch, cards, search, Event chips and a reload', async ({ page }) => {
+    await openDashboard(page, '/dashboard?debug=1');
+    await expect(banner(page)).toBeVisible();
+
+    // Sidebar.
+    await nav(page).getByRole('link', { name: '健康', exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard\/health\?debug=1$/);
+    await expect(banner(page)).toBeVisible();
+
+    // Window switch: both parameters.
+    await page.getByRole('group', { name: '时间窗口' }).getByRole('link', { name: '上线以来' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/health\?window=launch&debug=1$/);
+    await expect(banner(page)).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('data-state', 'on');
+
+    // A card's link (the overview's row into a group).
+    await nav(page).getByRole('link', { name: '概览', exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard\?window=launch&debug=1$/);
+    await page.getByRole('main').getByRole('link', { name: /谁在排队/ }).click();
+    await expect(page).toHaveURL(/\/dashboard\/wishlist\?window=launch&debug=1(#.*)?$/);
+    await expect(banner(page)).toBeVisible();
+
+    // An Event chip on a 待接入 card.
+    await nav(page).getByRole('link', { name: '首页', exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: /page_view/ }).first().click();
+    await expect(page).toHaveURL(/\/dashboard\/events\?window=launch&debug=1#event-page_view$/);
+    await expect(banner(page)).toBeVisible();
+
+    // Search.
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog', { name: '搜索指标' }).getByRole('combobox', { name: '指标名称' }).fill('指标定义');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/dashboard\/definitions\?window=launch&debug=1$/);
+
+    await page.reload();
+    await expect(banner(page)).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('data-state', 'on');
+  });
+
+  test('every screen shows the banner and the sample data, never the real snapshot, cleanly', async ({ page }) => {
+    const problems = watchForErrors(page);
+    const sample = await debugSnapshotFor(laDay(new Date()));
+    const newest = sample.wishlist.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
+    await signInAs(page.context(), owner);
+    for (const group of GROUPS) {
+      const res = await page.goto(`/dashboard${group.slug ? `/${group.slug}` : ''}?debug=1`);
+      expect(res?.status(), group.label).toBe(200);
+      await expect(page.getByRole('heading', { name: group.question })).toBeVisible();
+      await expect(banner(page), group.label).toBeVisible();
+      await expect(toggle(page), group.label).toHaveAttribute('data-state', 'on');
+      // Nothing of the fixture (the real reading in this build) anywhere, payload included.
+      const html = await page.content();
+      expect(html, group.label).not.toContain('dashfixture');
+      expect(html, group.label).not.toContain(WISHLIST_NEWEST.email);
+    }
+
+    await page.goto('/dashboard/wishlist?debug=1');
+    const people = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: '邮箱' }) });
+    await expect(people.getByRole('row')).toHaveCount(sample.wishlist.length + 1);
+    await expect(people.getByRole('row').nth(1).getByRole('cell', { name: newest.email, exact: true })).toBeVisible();
+
+    // The one capacity item over 80% in the sample is file storage.
+    await page.goto('/dashboard/health?debug=1');
+    await expect(page.getByRole('meter', { name: '文件存储' })).toBeVisible();
+    const eventsBytes = sample.eventsSummary.state === 'ok' ? sample.eventsSummary.eventsBytes : -1;
+    const database = page.getByRole('listitem').filter({ has: page.getByRole('meter', { name: '数据库' }) });
+    await expect(database.getByText(`其中 Events 表 ${fmtBytes(eventsBytes)}`, { exact: true })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('works with the database unreachable, and reads nothing', async ({ page }) => {
+    await signInAs(page.context(), owner);
+    const database = await unreachableDatabase(page.context());
+    for (const path of ['/dashboard?debug=1', '/dashboard/wishlist?debug=1', '/dashboard/health?window=today&debug=1', '/dashboard/events?debug=1']) {
+      expect((await page.goto(path))?.status(), path).toBe(200);
+      await expect(banner(page), path).toBeVisible();
+      await expect(page.getByText('读取数据失败。'), path).toHaveCount(0);
+    }
+    expect(await database.reads()).toBe(0);
+
+    // The probe works: without Debug mode the same browser cannot read.
+    await page.goto('/dashboard/wishlist');
+    await expect(page.getByText('读取数据失败。')).toBeVisible();
+    expect(await database.reads()).toBeGreaterThan(0);
+  });
+
+  test('a browser cannot switch it on with a header of its own', async ({ request }) => {
+    const res = await request.get('/dashboard/wishlist', { headers: { cookie: cookieHeader(owner), 'x-dashboard-debug': '1' } });
+    expect(res.status()).toBe(200);
+    const body = await res.text();
+    expect(body).toContain(WISHLIST_NEWEST.email);
+    expect(body).not.toContain('debug.example');
+  });
+
+  test('browsing the Dashboard records no Events, in either mode', async ({ page }) => {
+    const vid = await giveVisitorId(page.context());
+    await signInAs(page.context(), owner);
+    for (const path of ['/dashboard', '/dashboard/wishlist', '/dashboard/health?debug=1', '/dashboard/funnel?window=today&debug=1']) {
+      expect((await page.goto(path))?.status(), path).toBe(200);
+      await page.waitForLoadState('networkidle');
+    }
+    // Leaving a page is when a browser sends what it held back.
+    await page.goto('about:blank');
+    expect(await capturedWrites(vid)).toEqual([]);
   });
 });
 

@@ -2,23 +2,27 @@ import Link from 'next/link';
 import type { GroupDef } from '../../dashboard/catalog';
 import type { WindowKey } from '../../dashboard/types';
 import { WINDOW_KEYS, WINDOW_LABEL, fmtWindowCaption } from './format';
-import { groupHref, windowHref } from './href';
+import { debugToggleHref, groupHref, windowHref } from './href';
 import Icon from './Icon';
 import { CollapseButton, DrawerButton } from './Shell';
 
 /**
  * One group's screen: the top bar (drawer / rail buttons, breadcrumb, the
- * global window) and the scrolling content frame with the question as title.
+ * global window, the Debug mode switch) and the scrolling content frame with
+ * the question as title, under the sample-data banner in Debug mode.
  */
 export default function Screen({
   group,
   window,
+  debug,
   days,
   lead,
   children,
 }: {
   group: GroupDef;
   window: WindowKey;
+  /** Debug mode: every number on the screen is sample data. */
+  debug: boolean;
   /** Today and launch day, for the window caption; null when the data could not be read. */
   days: { today: string; launchDay: string } | null;
   /** One line under the title. */
@@ -56,7 +60,7 @@ export default function Screen({
             {WINDOW_KEYS.map((key) => (
               <Link
                 key={key}
-                href={windowHref(pathname, key, false)}
+                href={windowHref(pathname, key, debug)}
                 aria-current={key === window ? 'true' : undefined}
                 scroll={false}
                 className={[
@@ -70,10 +74,12 @@ export default function Screen({
               </Link>
             ))}
           </div>
+          <DebugSwitch href={debugToggleHref(pathname, window, debug)} on={debug} />
         </div>
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto bg-db-frame [scrollbar-width:thin]">
         <div className="mx-auto max-w-[1160px] px-8 pt-[26px] pb-24 max-md:px-3.5 max-md:pt-[18px]">
+          {debug ? <DebugBanner /> : null}
           <div className="mb-1.5">
             <p className="mb-1.5 font-mono text-[11px] font-semibold tracking-wider text-db-mfg">{group.label}</p>
             <h1 className="text-2xl leading-tight font-semibold tracking-tight max-md:text-xl">{group.question}</h1>
@@ -83,6 +89,49 @@ export default function Screen({
         </div>
       </main>
     </>
+  );
+}
+
+/**
+ * Debug mode's switch: the same screen and window with Debug mode the other
+ * way. A plain link, not a client-side one, so the whole frame (the sidebar's
+ * marks too) is rendered again in the new mode.
+ */
+function DebugSwitch({ href, on }: { href: string; on: boolean }) {
+  return (
+    <a
+      href={href}
+      data-state={on ? 'on' : 'off'}
+      aria-describedby={on ? DEBUG_BANNER_ID : undefined}
+      title={on ? '关闭 Debug mode，回到真实数据' : '打开 Debug mode：用生成的示例数据看每一屏'}
+      className={[
+        'inline-flex h-[34px] items-center gap-1.5 rounded-[9px] border px-3 text-[12.5px] font-medium whitespace-nowrap max-md:justify-center',
+        on ? 'border-db-amber bg-db-amber-bg text-db-amber' : 'border-db-line text-db-mfg hover:text-db-fg',
+      ].join(' ')}
+    >
+      <span aria-hidden="true" className={`size-1.5 rounded-full ${on ? 'bg-db-amber' : 'border border-db-mfg2'}`} />
+      Debug mode
+    </a>
+  );
+}
+
+const DEBUG_BANNER_ID = 'dashboard-debug-banner';
+
+/** On every screen in Debug mode, above the title, so no screenshot can pass for real numbers. */
+function DebugBanner() {
+  return (
+    <div
+      id={DEBUG_BANNER_ID}
+      role="note"
+      aria-label="示例数据"
+      className="mb-5 flex items-start gap-2.5 rounded-xl border border-db-amber bg-db-amber-bg px-4 py-3 text-[13.5px] text-db-amber"
+    >
+      <Icon name="warn" className="mt-0.5 size-4 flex-none" />
+      <p>
+        <b className="font-semibold">Debug mode：这里的数字和名单全是生成的示例数据，不是真实数据。</b>
+        <span className="ml-1 text-db-fg2">什么都没有从数据库读，也不记录任何事件。点右上角的 Debug mode 关闭。</span>
+      </p>
+    </div>
   );
 }
 

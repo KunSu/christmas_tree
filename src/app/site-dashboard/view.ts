@@ -1,14 +1,21 @@
 import 'server-only';
 import { cache } from 'react';
-import type { DashboardOwner } from '../../dashboard/gate';
+import { debugSnapshot } from '../../dashboard/debug';
+import { debugModeOn, type DashboardOwner } from '../../dashboard/gate';
 import { loadDashboard } from '../../dashboard/load';
-import { computeView } from '../../dashboard/metrics';
-import type { DashboardView, WindowKey } from '../../dashboard/types';
+import { computeView, laDay } from '../../dashboard/metrics';
+import type { DashboardView, LoadResult, WindowKey } from '../../dashboard/types';
 
 export type ViewResult = { state: 'ok'; view: DashboardView } | { state: 'no-secret-key' } | { state: 'error' };
 
-/** One read per request, shared by the layout (sidebar marks) and the page. */
-const loadOnce = cache((owner: DashboardOwner) => loadDashboard(owner));
+/**
+ * One read per request, shared by the layout (sidebar marks) and the page.
+ * In Debug mode nothing is read: the whole snapshot is made up for today.
+ */
+const loadOnce = cache(async (owner: DashboardOwner): Promise<LoadResult> => {
+  if (await debugModeOn(owner)) return { state: 'ok', snapshot: debugSnapshot(laDay(new Date())) };
+  return loadDashboard(owner);
+});
 
 /** "abcd" from https://abcd.supabase.co, for the usage page link; null otherwise. */
 function projectRef(): string | null {
