@@ -214,35 +214,39 @@ export const METRICS: readonly MetricDef[] = [
   }),
 
   metric('demoVisitors', 'demo', '示例树访客', 'visitors', {
-    dataState: 'pending',
-    waitsFor: ['page_view'],
-    definition: '示例树页面的访客数，按是从首页点过去的还是直接打开拆开统计。',
+    dataState: 'ready',
+    definition: '示例树页面的访客数（UV），按是从首页点过去的还是直接打开拆开统计；附过去 365 天每天的示例树访客数。',
     caveats: [
       '页面一挂载就计入，不等 3D 场景出图，这样 3D 加载失败的人也在分母里。',
       '首页首屏嵌的示例树预览不算一次示例树页面浏览，只有真正打开示例树页面才算。',
+      '同一个人在一个窗口里只要有一次是从首页的链接点进来的，就算"从首页点进来"；其余的算"直接打开或从别处来"。',
+      '只算主域名。"上线以来"从开始记录的那天算起（2026-12-10）；那之前没有记录，趋势图上画成空白、标"未记录"，不是 0。',
     ],
-    source: '读取浏览事件（已在记录，这个数还没按记录算出来）。',
+    source: '读取示例树页面的浏览事件，由数据库函数按窗口算好。',
   }),
   metric('demoMakeOwnClicks', 'demo', '点"做一棵自己的树"', 'make-own-clicks', {
-    dataState: 'pending',
-    waitsFor: ['click_make_own'],
+    dataState: 'ready',
     definition: '在示例树页面点击"做一棵自己的树"的访客数和点击次数。',
-    caveats: ['同一个按钮也出现在"找不到"和"已删除"的树页面上，那两处的点击单独统计，不会混进这里。'],
-    source: '读取点击事件（已在记录，这个数还没按记录算出来）。',
+    caveats: [
+      '同一个按钮也出现在"找不到"和"已删除"的树页面上，那两处的点击单独统计，不会混进这里。',
+      '"上线以来"从开始记录的那天算起。',
+    ],
+    source: '读取点"做一棵自己的树"的事件，由数据库函数按窗口算好。',
   }),
   metric('demoMakeOwnRate', 'demo', '示例树点击率', 'make-own-rate', {
-    dataState: 'pending',
-    waitsFor: ['page_view', 'click_make_own'],
-    definition: '示例树页面的点击率：点过"做一棵自己的树"的访客数除以示例树页面的访客数，不分登录状态，因为这个按钮对所有人可见。',
-    caveats: [],
+    dataState: 'ready',
+    definition: '示例树页面的点击率：同一窗口里在示例树上点过"做一棵自己的树"的示例树访客数，除以示例树页面的访客数，不分登录状态，因为这个按钮对所有人可见。',
+    caveats: ['点了却没有一次示例树页面浏览的人（比如页面还没出来就点了）不进分子。'],
     source: '由示例树访客和点击两项推算。',
   }),
   metric('landingToDemoRate', 'demo', '首页到示例树', 'from-landing', {
-    dataState: 'pending',
-    waitsFor: ['page_view', 'click_open_demo'],
-    definition: '首页到示例树的点击率：未登录访客中点了"打开示例树"的人数除以首页未登录访客数。',
-    caveats: ['用来回答示例树到底有没有被看到；示例树访客数偏低时，先看看是不是入口的问题。'],
-    source: '读取点击事件（已在记录，这个数还没按记录算出来）。',
+    dataState: 'ready',
+    definition: '首页到示例树的点击率：同一窗口里未登录时点了"打开示例树"的首页未登录访客数，除以首页未登录访客数。',
+    caveats: [
+      '用来回答示例树到底有没有被看到；示例树访客数偏低时，先看看是不是入口的问题。',
+      '分子分母都只算未登录访客，分母和首页的"首页访客"主数一致。',
+    ],
+    source: '读取首页浏览和点"打开示例树"的事件，由数据库函数按窗口算好。',
   }),
 
   metric('funnelArrived', 'funnel', '到达首页', 'arrived', {

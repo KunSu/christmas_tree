@@ -3,7 +3,7 @@ import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
 import { laDay } from '../src/dashboard/metrics';
 import { fmtBytes, fmtInt, fmtPct, shortDay } from '../src/components/dashboard/format';
-import type { LandingResult, WindowKey } from '../src/dashboard/types';
+import type { DemoResult, LandingResult, WindowKey } from '../src/dashboard/types';
 import {
   EVENTS_ARRIVING_NAME,
   EVENTS_BYTES,
@@ -310,9 +310,9 @@ test.describe('Debug mode', () => {
     await expect(page).toHaveURL(/\/dashboard\/wishlist\?window=launch&debug=1(#.*)?$/);
     await expect(banner(page)).toBeVisible();
 
-    // An Event chip on a 待接入 card.
-    await nav(page).getByRole('link', { name: '示例树', exact: true }).click();
-    await page.getByRole('main').getByRole('link', { name: /page_view/ }).first().click();
+    // An Event chip on a 待接入 funnel step (the funnel's first step waits for page_view).
+    await nav(page).getByRole('link', { name: '新树主转化', exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: '打开了一个页面', exact: true }).first().click();
     await expect(page).toHaveURL(/\/dashboard\/events\?window=launch&debug=1#event-page_view$/);
     await expect(banner(page)).toBeVisible();
 
@@ -471,6 +471,95 @@ test.describe('首页, from Events', () => {
       // The other reads are untouched.
       await page.goto('/dashboard/wishlist');
       await expect(page.getByRole('cell', { name: WISHLIST_NEWEST.email, exact: true }).first()).toBeVisible();
+    });
+  }
+});
+
+/**
+ * The Demo tree group from its reading function, as the landing group: the
+ * real reading path must show exactly the numbers Debug mode shows, and a
+ * failing function must show its cards unreadable, never 0.
+ */
+test.describe('示例树, from Events', () => {
+  const banner = (page: Page) => page.getByRole('note', { name: '示例数据' });
+  const rateOf = (r: { clicked: number; visitors: number }) => fmtPct(r.visitors ? r.clicked / r.visitors : null, 1);
+  let demo: DemoResult;
+  test.beforeAll(async () => {
+    const sample = await debugSnapshotFor(laDay(new Date()));
+    if (sample.readings.demo.state !== 'ok') throw new Error('the generator has no Demo tree reading');
+    demo = sample.readings.demo.result;
+  });
+
+  async function expectDemoNumbers(page: Page, window: WindowKey) {
+    const visitors = demo.visitors[window];
+    const card = page.locator('#visitors');
+    await expect(card.getByText('已有数据')).toBeVisible();
+    await expect(card.getByText(`${fmtInt(visitors.all)}位示例树访客`)).toBeVisible();
+    await expect(card.getByRole('definition').nth(0)).toHaveText(fmtInt(visitors.from_landing));
+    await expect(card.getByRole('definition').nth(1)).toHaveText(fmtInt(visitors.other));
+
+    const rows = page.locator('#make-own-clicks').getByRole('row');
+    const row = (name: string) => rows.filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+    const { demo: onDemo, not_found, deleted } = demo.make_own_clicks[window];
+    await expect(row('示例树')).toHaveText(`示例树${fmtInt(onDemo.people)}${fmtInt(onDemo.clicks)}`);
+    await expect(row('找不到的树页面')).toHaveText(`找不到的树页面${fmtInt(not_found.people)}${fmtInt(not_found.clicks)}`);
+    await expect(row('已删除的树页面')).toHaveText(`已删除的树页面${fmtInt(deleted.people)}${fmtInt(deleted.clicks)}`);
+
+    const rate = demo.make_own_rate[window];
+    const rateCard = page.locator('#make-own-rate');
+    await expect(rateCard.getByText(rateOf(rate), { exact: true })).toBeVisible();
+    if (rate.visitors > 0) {
+      await expect(rateCard.getByText(`${fmtInt(rate.visitors)} 位示例树访客里，${fmtInt(rate.clicked)} 位点了"做一棵自己的树"。`)).toBeVisible();
+    }
+
+    const toDemo = demo.landing_to_demo_rate[window];
+    const toDemoCard = page.locator('#from-landing');
+    await expect(toDemoCard.getByText(rateOf(toDemo), { exact: true })).toBeVisible();
+    if (toDemo.visitors > 0) {
+      await expect(toDemoCard.getByText(`${fmtInt(toDemo.visitors)} 位首页未登录访客里，${fmtInt(toDemo.clicked)} 位点了去示例树的链接。`)).toBeVisible();
+    }
+  }
+
+  test('Debug mode shows the generator’s Demo tree numbers, the trend and when recording started', async ({ page }) => {
+    await openDashboard(page, '/dashboard/demo?debug=1');
+    await expect(banner(page)).toBeVisible();
+    await expectDemoNumbers(page, '7d');
+    await expect(page.locator('#visitors').getByRole('img', { name: /每日示例树访客人数柱状图/ })).toBeVisible();
+
+    await page.goto('/dashboard/demo?window=launch&debug=1');
+    await expectDemoNumbers(page, 'launch');
+    await expect(page.locator('#visitors').getByText(`上线以来（${shortDay(demo.recording_start)} 开始记录）`)).toBeVisible();
+  });
+
+  test('without Debug mode the real reading path shows the same numbers, without the banner', async ({ page }) => {
+    const problems = watchForErrors(page);
+    for (const window of ['today', '7d', 'launch'] as const) {
+      await openDashboard(page, `/dashboard/demo?window=${window}`);
+      await expect(banner(page)).toHaveCount(0);
+      await expectDemoNumbers(page, window);
+    }
+    await page.goto('/dashboard');
+    const row = page.getByRole('main').getByRole('link', { name: /示例树被看到了吗/ });
+    await expect(row).toContainText(`${fmtInt(demo.visitors['7d'].all)}位示例树访客`);
+    await expect(row).toContainText(`点击率 ${rateOf(demo.make_own_rate['7d'])}`);
+    expect(problems).toEqual([]);
+  });
+
+  for (const [state, reason, what] of [['missing', '迁移未应用', 'not applied yet'], ['error', '读取失败', 'failing']] as const) {
+    test(`a function ${what} marks only its own cards unreadable, never 0`, async ({ page }) => {
+      await failingReadings(page.context(), { demo: state });
+      await openDashboard(page, '/dashboard/demo');
+      for (const id of ['#visitors', '#make-own-clicks', '#make-own-rate', '#from-landing']) {
+        const card = page.locator(id);
+        await expect(card.getByText('读不到', { exact: true }), id).toBeVisible();
+        await expect(card.getByText(reason === '迁移未应用' ? /迁移未应用/ : /出错了/), id).toBeVisible();
+        await expect(card.getByText(/位示例树访客|^0$|%/), id).toHaveCount(0);
+      }
+      await page.goto('/dashboard');
+      await expect(page.getByRole('main').getByRole('link', { name: /示例树被看到了吗/ })).toContainText(`读不到（${reason}）`);
+      // The landing group's function is untouched.
+      await page.goto('/dashboard/landing');
+      await expect(page.locator('#visitors').getByText('位未登录访客')).toBeVisible();
     });
   }
 });

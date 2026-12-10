@@ -183,6 +183,16 @@ function headline(key: GroupKey, view: DashboardView, windowLabel: string): Head
         status: statusOf(key),
       };
     }
+    case 'demo': {
+      const { demo } = view;
+      if (demo.state === 'unreadable') return { value: null, caption: `读不到（${demo.reason}）`, state: 'ready', status: statusOf(key) };
+      return {
+        value: fmtInt(demo.visitors.all),
+        caption: `位示例树访客（${eventWindowLabel(view.window, demo.recordingStart)}）· 点击率 ${fmtPct(demo.makeOwnRate.rate, 1)}`,
+        state: 'ready',
+        status: statusOf(key),
+      };
+    }
     case 'funnel':
       return {
         value: fmtInt(view.funnel.totals.signedUp),
