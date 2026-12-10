@@ -675,12 +675,12 @@ function growthMoreOf(today: string): GrowthMoreResult {
  * people opened it, deleted since), counted the way `dashboard_delivered()`
  * counts. Most links go out within a day and most are opened soon after;
  * some never are. A first view is cut to the hour, as tree views are stored,
- * and anything after 01:00 today has not happened yet.
+ * and anything after 01:00 today has not happened yet: that is "now", which
+ * the 72 and 48 hours are counted to.
  */
 function deliveredOf(today: string): DeliveredResult {
   const rng = streamFor(today, 'delivered');
   const cutoff = cutoffOf(today);
-  const todayStart = laInstant(today, 0);
   const start = debugRecordingStart(today);
   const trees: { madeAt: number; madeDay: string; copiedAt: number | null; deliveredAt: number | null; visitors: number; deleted: boolean }[] = [];
   for (const day of yearOf(today)) {
@@ -706,8 +706,8 @@ function deliveredOf(today: string): DeliveredResult {
   const delivered = trees.filter((t) => t.deliveredAt !== null).map((t) => ({ ...t, day: laDay(new Date(t.deliveredAt!)) }));
   const perDay = new Map<string, number>();
   for (const t of delivered) perDay.set(t.day, (perDay.get(t.day) ?? 0) + 1);
-  const cohort = trees.filter((t) => t.madeAt + 72 * HOUR <= todayStart);
-  const copied = trees.filter((t) => !t.deleted && t.copiedAt !== null && t.copiedAt + 48 * HOUR <= todayStart);
+  const cohort = trees.filter((t) => t.madeAt + 72 * HOUR <= cutoff);
+  const copied = trees.filter((t) => !t.deleted && t.copiedAt !== null && t.copiedAt + 48 * HOUR <= cutoff);
   return {
     recording_start: start,
     delivered: perWindow(today, (inWindow) => delivered.filter((t) => inWindow(t.day)).length),

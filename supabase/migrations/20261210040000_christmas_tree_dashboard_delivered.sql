@@ -20,7 +20,7 @@
 --   recording_start    the first recorded LA day ('launch' starts there)
 --   delivered          per window: Trees first Delivered in it (each once)
 --   within_72h         per window: trees = Trees made in it (their tree_created)
---                      at least 72 hours before today started; delivered =
+--                      at least 72 hours before now; delivered =
 --                      those of them Delivered within 72 hours of being made
 --                      (a subset). A Tree made before recording started has no
 --                      tree_created and is in neither.
@@ -28,13 +28,14 @@
 --                      median = the median of their non-Owner visitors up to
 --                      today, null without any
 --   unseen_after_copy  now (not windowed): copied = live Trees whose link was
---                      first copied at least 48 hours before today started;
+--                      first copied at least 48 hours before now;
 --                      unseen = those of them still not Delivered
 --   delivered_daily    newly Delivered trees per LA day, 365 days ending today,
 --                      null before recording started
--- "At least 72 / 48 hours" is counted to 00:00 LA of p_today, so the numbers
--- for a day stay the same all day and a Tree still in its 72 hours is never
--- counted as not delivered.
+-- "Now" is the end of p_today, or now() while p_today is not over (as in
+-- dashboard_health), so a test can fix time with p_today alone: a Tree joins
+-- the 72-hour group the moment it is 72 hours old, and one still in its 72
+-- hours is never counted as not delivered.
 
 create function christmas_tree._dashboard_delivered_trees(p_internal_ids uuid[], p_today date)
 returns table (tree_id uuid, delivered_at timestamptz, day date, visitors bigint)
@@ -59,8 +60,8 @@ set search_path = ''
 as $$
 declare
   v_start date := christmas_tree._dashboard_recording_start();
-  -- 00:00 LA of today: "at least 72 / 48 hours" is counted to here.
-  v_today_start timestamptz := p_today::timestamp at time zone 'America/Los_Angeles';
+  -- "At least 72 / 48 hours" is counted to here.
+  v_now   timestamptz := least(now(), (p_today + 1)::timestamp at time zone 'America/Los_Angeles');
   v_doc jsonb;
 begin
   with delivered as materialized (
@@ -78,13 +79,13 @@ begin
   cohort as (
     select m.day, (d.delivered_at is not null and d.delivered_at <= m.made_at + interval '72 hours') as in_time
       from made m left join delivered d on d.tree_id = m.tree_id
-     where m.made_at + interval '72 hours' <= v_today_start
+     where m.made_at + interval '72 hours' <= v_now
   ),
   copied as (
     select c.tree_id from ev c
      where c.name = 'copy_link'
      group by c.tree_id
-    having min(c.ts) + interval '48 hours' <= v_today_start
+    having min(c.ts) + interval '48 hours' <= v_now
   ),
   waiting as (
     select c.tree_id, exists (select 1 from delivered d where d.tree_id = c.tree_id) as seen
