@@ -3,6 +3,7 @@ import { computeView, parseWindow } from '../src/dashboard/metrics';
 import type {
   DashboardSnapshot,
   DemoResult,
+  HealthResult,
   LandingResult,
   PhotoRow,
   Readings,
@@ -36,7 +37,7 @@ function snapshot(parts: Omit<Partial<DashboardSnapshot>, 'readings'> & { readin
     sitePhotoCount: 0,
     sizes: { state: 'ok', dbBytes: 0, storageBytes: 0 },
     eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 0 },
-    readings: { landing: { state: 'missing' }, demo: { state: 'missing' }, ...readings },
+    readings: { landing: { state: 'missing' }, demo: { state: 'missing' }, health: { state: 'missing' }, ...readings },
     ...rest,
   };
 }
@@ -723,5 +724,104 @@ test.describe('示例树, from its reading function', () => {
     const failed = view(snapshot({ readings: { demo: { state: 'error' } } }));
     expect(failed.demo).toEqual({ state: 'unreadable', reason: '读取失败' });
     expect(failed.landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+  });
+});
+
+test.describe('健康, from its reading function', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 9 + i)).toISOString().slice(0, 10));
+  const windows = <T>(today: T, week: T, launch: T) => ({ today, '7d': week, launch });
+  const health: HealthResult = {
+    recording_start: '2026-12-06',
+    sign_in: windows(
+      { clicked: 5, succeeded: 3, in_progress: 1, failed: 2 },
+      { clicked: 20, succeeded: 15, in_progress: 1, failed: 4 },
+      { clicked: 20, succeeded: 15, in_progress: 1, failed: 4 },
+    ),
+    daily_job: {
+      last_run_at: '2026-12-07T06:00:05Z',
+      last_awake_at: '2026-12-06T06:00:04Z',
+      last_purged: 0,
+      last_purge_failed: 2,
+      awake_late: true,
+      purge_failing: true,
+    },
+    wishlist: windows(
+      { opens: 9, ok: 3, busy: 2, full: 1, failed: 1 },
+      { opens: 30, ok: 12, busy: 2, full: 1, failed: 1 },
+      { opens: 30, ok: 12, busy: 2, full: 1, failed: 1 },
+    ),
+    photo_uploads: windows(
+      { attempts: 8, failed: 2, failures: [{ stage: 'prepare', error: 'unsupported', count: 2 }] },
+      { attempts: 40, failed: 0, failures: [] },
+      { attempts: 0, failed: 0, failures: [] },
+    ),
+    server_errors: windows(
+      { '/': 1, '/auth/callback': 0, '/start': 0, '/t/[slug]': 2, other: 1, all: 4 },
+      { '/': 1, '/auth/callback': 3, '/start': 0, '/t/[slug]': 2, other: 1, all: 7 },
+      { '/': 1, '/auth/callback': 3, '/start': 0, '/t/[slug]': 2, other: 1, all: 7 },
+    ),
+    server_errors_daily: days.map((day) => ({ day, count: day < '2026-12-06' ? null : 1 })),
+  };
+  const withHealth = (result: HealthResult = health) => snapshot({ readings: { health: { state: 'ok', result } } });
+
+  test('shows the window\'s numbers: sign-in success over settled clicks, refusals, upload failure rate, errors per route', () => {
+    expect(view(withHealth(), { window: 'today' }).healthEvents).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-06',
+      // 4 of the 5 people settled (one in progress), 3 of them signed in.
+      signIn: { clicked: 5, succeeded: 3, inProgress: 1, notSucceeded: 1, failed: 2, rate: 0.75 },
+      wishlist: { opens: 9, ok: 3, busy: 2, full: 1, failed: 1, turnedAway: 3 },
+      uploads: { attempts: 8, failed: 2, rate: 0.25, failures: [{ stage: 'prepare', error: 'unsupported', count: 2 }] },
+      serverErrors: {
+        byRoute: [
+          { route: '/', count: 1 },
+          { route: '/auth/callback', count: 0 },
+          { route: '/start', count: 0 },
+          { route: '/t/[slug]', count: 2 },
+          { route: 'other', count: 1 },
+        ],
+        all: 4,
+      },
+    });
+    expect(view(withHealth(), { window: '7d' }).healthEvents).toMatchObject({ uploads: { attempts: 40, failed: 0, rate: 0 }, serverErrors: { all: 7 } });
+    expect(view(withHealth(), { window: 'launch' }).healthEvents).toMatchObject({ uploads: { attempts: 0, rate: null } });
+  });
+
+  test('the server errors trend is the whole series whatever the window', () => {
+    const shown = view(withHealth(), { window: 'today' }).healthEvents;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.serverErrors.daily).toHaveLength(365);
+    expect(shown.serverErrors.daily[0]).toEqual({ day: '2025-12-09', count: null });
+  });
+
+  test('the daily job\'s two parts are judged apart: red for the wake-up, yellow for the clean-up', () => {
+    const shown = view(withHealth(), { window: 'today' });
+    expect(shown.healthEvents).toMatchObject({
+      dailyJob: { lastRunAt: '2026-12-07T06:00:05Z', lastAwakeAt: '2026-12-06T06:00:04Z', lastPurged: 0, lastPurgeFailed: 2, awake: 'alert', purge: 'warn' },
+    });
+    expect(shown.statuses.cronHealth).toBe('alert');
+    expect(shown.attention.filter((a) => a.metric === 'cronHealth').map((a) => a.status)).toEqual(['alert', 'warn']);
+    expect(shown.attention[0].metric).toBe('cronHealth');
+
+    const purgeOnly = view(withHealth({ ...health, daily_job: { ...health.daily_job, awake_late: false } }));
+    expect(purgeOnly.statuses.cronHealth).toBe('warn');
+    expect(purgeOnly.attention.filter((a) => a.metric === 'cronHealth').map((a) => a.status)).toEqual(['warn']);
+
+    const fine = view(withHealth({ ...health, daily_job: { ...health.daily_job, awake_late: false, purge_failing: false } }));
+    expect(fine.statuses.cronHealth).toBeUndefined();
+    expect(fine.attention.filter((a) => a.metric === 'cronHealth')).toEqual([]);
+  });
+
+  test('no settled click: the success rate is no number, not 0%', () => {
+    const young = { ...health, sign_in: { ...health.sign_in, today: { clicked: 1, succeeded: 0, in_progress: 1, failed: 0 } } };
+    expect(view(withHealth(young), { window: 'today' }).healthEvents).toMatchObject({ signIn: { notSucceeded: 0, rate: null } });
+  });
+
+  test('a missing or failed function is unreadable, never zero, and flags nothing', () => {
+    for (const [state, reason] of [['missing', '迁移未应用'], ['error', '读取失败']] as const) {
+      const shown = view(snapshot({ readings: { health: { state } } }));
+      expect(shown.healthEvents).toEqual({ state: 'unreadable', reason });
+      expect(shown.statuses.cronHealth).toBeUndefined();
+    }
   });
 });

@@ -5,12 +5,14 @@ import type {
   DashboardSnapshot,
   DemoResult,
   EventsSummaryReading,
+  HealthResult,
   LandingResult,
   PeopleAndClicks,
   PhotoRow,
   ReadingResults,
   Readings,
   SeriesDay,
+  ServerErrorRoute,
   SizesReading,
   TreeRow,
   TurnedAwayRow,
@@ -441,6 +443,124 @@ function demoOf(today: string, landing: LandingRows): DemoResult {
   };
 }
 
+const UPLOAD_FAILURES: readonly (readonly [{ stage: string; error: string | null }, number])[] = [
+  [{ stage: 'prepare', error: 'unsupported' }, 3],
+  [{ stage: 'prepare', error: 'too-large' }, 2],
+  [{ stage: 'prepare', error: 'unreadable' }, 1],
+  [{ stage: 'upload', error: null }, 3],
+  [{ stage: 'insert', error: 'tree_photo_limit' }, 1],
+  [{ stage: 'insert', error: 'photo_files_missing' }, 1],
+];
+
+const ERROR_ROUTES: readonly (readonly [ServerErrorRoute | null, number])[] = [
+  ['/', 2], ['/auth/callback', 1], ['/start', 1], ['/t/[slug]', 4], [null, 1],
+];
+
+/**
+ * 健康: a sample year of sign-in clicks and results, daily job runs, Wish
+ * list opens and results, photo uploads and server errors, counted the way
+ * `dashboard_health()` counts, with "now" the sample's cutoff (01:00 today).
+ * Most sign-ins succeed within minutes; the daily job runs at 22:00 LA (the
+ * cron's 06:00 UTC) and always wakes the database, and its last clean-up
+ * failed: the screen's yellow state. No Wish list result is "full": the
+ * sample's list is far from 10 000 rows.
+ */
+function healthOf(today: string): HealthResult {
+  const rng = streamFor(today, 'health');
+  const start = debugRecordingStart(today);
+  const cutoff = cutoffOf(today);
+  const clicks: { day: string; at: number; succeededAt: number | null }[] = [];
+  const failedSignIns: string[] = [];
+  const runs: { at: number; awake: boolean; purged: number; purgeFailed: number }[] = [];
+  const wishlist: { day: string; kind: 'open' | 'ok' | 'busy' | 'full' | 'failed' }[] = [];
+  const uploads: { day: string; failure: { stage: string; error: string | null } | null }[] = [];
+  const errors: { day: string; route: ServerErrorRoute | null }[] = [];
+
+  for (const day of yearOf(today)) {
+    if (day < start) continue;
+    const share = day === today ? 1 / 24 : 1;
+    const scaled = (base: number) => Math.round(countOn(rng, day, base) * share);
+
+    for (let k = scaled(5); k > 0; k--) {
+      const at = timeOn(rng, day, today);
+      const succeeds = rng() < 0.88;
+      clicks.push({ day, at, succeededAt: succeeds ? at + int(rng, 1, 12) * MINUTE : null });
+      if (!succeeds && rng() < 0.5) failedSignIns.push(day);
+    }
+
+    if (day < today) {
+      const old = Date.parse(`${day}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`) > 30 * DAY;
+      runs.push({
+        at: laInstant(day, 22 * 60) + int(rng, 1, 90) * 1000,
+        awake: rng() >= 0.01,
+        purged: old && rng() < 0.3 ? int(rng, 1, 2) : 0,
+        purgeFailed: rng() < 0.03 ? 1 : 0,
+      });
+    }
+
+    for (let k = scaled(5); k > 0; k--) {
+      wishlist.push({ day, kind: 'open' });
+      if (rng() >= 0.7) continue;
+      // The site-wide 20-a-minute limit turns people away on the busiest days.
+      const busyWeight = busyness(day) > 4 ? 12 : 2;
+      wishlist.push({ day, kind: weighted(rng, [['ok', 90], ['busy', busyWeight], ['failed', 2]] as const) });
+    }
+
+    for (let k = scaled(4); k > 0; k--) uploads.push({ day, failure: rng() < 0.06 ? weighted(rng, UPLOAD_FAILURES) : null });
+
+    if (rng() < 0.15 * share) for (let k = int(rng, 1, 3); k > 0; k--) errors.push({ day, route: weighted(rng, ERROR_ROUTES) });
+  }
+
+  // The last run woke the database, and its clean-up failed.
+  const last = runs[runs.length - 1];
+  last.awake = true;
+  last.purgeFailed = int(rng, 1, 2);
+  const lastAwake = runs.filter((r) => r.awake).at(-1)?.at ?? null;
+  const startAt = laInstant(start, 0);
+  const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+
+  const signedIn = (c: (typeof clicks)[number]) => c.succeededAt !== null && c.succeededAt <= cutoff;
+  const countIn = <R extends { day: string }>(rows: readonly R[], inWindow: (day: string) => boolean, keep: (r: R) => boolean = () => true) =>
+    rows.filter((r) => inWindow(r.day) && keep(r)).length;
+
+  return {
+    recording_start: start,
+    sign_in: perWindow(today, (inWindow) => ({
+      clicked: countIn(clicks, inWindow),
+      succeeded: countIn(clicks, inWindow, signedIn),
+      in_progress: countIn(clicks, inWindow, (c) => !signedIn(c) && c.at > cutoff - 30 * MINUTE),
+      failed: failedSignIns.filter(inWindow).length,
+    })),
+    daily_job: {
+      last_run_at: iso(last.at),
+      last_awake_at: iso(lastAwake),
+      last_purged: last.purged,
+      last_purge_failed: last.purgeFailed,
+      awake_late: cutoff > Math.max(lastAwake ?? startAt, startAt) + 26 * HOUR,
+      purge_failing: last.purgeFailed > 0,
+    },
+    wishlist: perWindow(today, (inWindow) => ({
+      opens: countIn(wishlist, inWindow, (r) => r.kind === 'open'),
+      ok: countIn(wishlist, inWindow, (r) => r.kind === 'ok'),
+      busy: countIn(wishlist, inWindow, (r) => r.kind === 'busy'),
+      full: countIn(wishlist, inWindow, (r) => r.kind === 'full'),
+      failed: countIn(wishlist, inWindow, (r) => r.kind === 'failed'),
+    })),
+    photo_uploads: perWindow(today, (inWindow) => {
+      const failed = uploads.filter((u) => inWindow(u.day) && u.failure !== null).map((u) => u.failure!);
+      const kinds = UPLOAD_FAILURES.map(([kind]) => ({ ...kind, count: failed.filter((f) => f === kind).length }))
+        .filter((f) => f.count > 0)
+        .sort((a, b) => b.count - a.count || a.stage.localeCompare(b.stage) || Number(a.error === null) - Number(b.error === null) || (a.error ?? '').localeCompare(b.error ?? ''));
+      return { attempts: countIn(uploads, inWindow), failed: failed.length, failures: kinds };
+    }),
+    server_errors: perWindow(today, (inWindow) => {
+      const of = (route: ServerErrorRoute | null) => countIn(errors, inWindow, (e) => e.route === route);
+      return { '/': of('/'), '/auth/callback': of('/auth/callback'), '/start': of('/start'), '/t/[slug]': of('/t/[slug]'), other: of(null), all: countIn(errors, inWindow) };
+    }),
+    server_errors_daily: seriesOf(today, (day) => errors.filter((e) => e.day === day).length),
+  };
+}
+
 /**
  * Every reading function's result for one LA day, as the database would
  * answer it: what Debug mode shows, and what the test-only fetch hook answers
@@ -448,7 +568,7 @@ function demoOf(today: string, landing: LandingRows): DemoResult {
  */
 export function debugReadings(today: string): ReadingResults {
   const landing = landingRowsOf(today);
-  return { landing: landingOf(today, landing), demo: demoOf(today, landing) };
+  return { landing: landingOf(today, landing), demo: demoOf(today, landing), health: healthOf(today) };
 }
 
 // ---------------------------------------------------------------- the snapshot

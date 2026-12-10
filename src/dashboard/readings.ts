@@ -12,12 +12,13 @@
  * Pure: no data, no secret. Server code and tests import it.
  */
 
-import type { DemoResult, LandingResult, ReadingKey, ReadingResults, WindowKey } from './types';
+import type { DemoResult, HealthResult, LandingResult, ReadingKey, ReadingResults, ServerErrorRoute, WindowKey } from './types';
 
 /** The database function behind each group (schema christmas_tree). */
 export const READING_FUNCTIONS: { readonly [K in ReadingKey]: string } = {
   landing: 'dashboard_landing',
   demo: 'dashboard_demo',
+  health: 'dashboard_health',
 };
 
 export const READING_KEYS = Object.keys(READING_FUNCTIONS) as ReadingKey[];
@@ -98,8 +99,51 @@ const isDemo = shape<DemoResult>({
   visitors_daily: isSeries,
 });
 
+/** The route templates a server error is recorded with, in the order the screen lists them. */
+export const SERVER_ERROR_ROUTES: readonly ServerErrorRoute[] = ['/', '/auth/callback', '/start', '/t/[slug]'];
+
+const isTimestamp: Check = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+const orNull = (inner: Check): Check => (v) => v === null || inner(v);
+const isBoolean: Check = (v) => typeof v === 'boolean';
+const isText: Check = (v) => typeof v === 'string';
+
+const isHealth = shape<HealthResult>({
+  recording_start: isDay,
+  sign_in: windowed(shape<HealthResult['sign_in']['today']>({ clicked: isCount, succeeded: isCount, in_progress: isCount, failed: isCount })),
+  daily_job: shape<HealthResult['daily_job']>({
+    last_run_at: orNull(isTimestamp),
+    last_awake_at: orNull(isTimestamp),
+    last_purged: orNull(isCount),
+    last_purge_failed: orNull(isCount),
+    awake_late: isBoolean,
+    purge_failing: isBoolean,
+  }),
+  wishlist: windowed(shape<HealthResult['wishlist']['today']>({ opens: isCount, ok: isCount, busy: isCount, full: isCount, failed: isCount })),
+  photo_uploads: windowed(
+    shape<HealthResult['photo_uploads']['today']>({
+      attempts: isCount,
+      failed: isCount,
+      failures: (v) =>
+        Array.isArray(v) &&
+        v.every(shape<HealthResult['photo_uploads']['today']['failures'][number]>({ stage: orNull(isText), error: orNull(isText), count: isCount })),
+    }),
+  ),
+  server_errors: windowed(
+    shape<HealthResult['server_errors']['today']>({
+      '/': isCount,
+      '/auth/callback': isCount,
+      '/start': isCount,
+      '/t/[slug]': isCount,
+      other: isCount,
+      all: isCount,
+    }),
+  ),
+  server_errors_daily: isSeries,
+});
+
 /** A document of the wrong shape is a failed read, never a partial one. */
 export const READING_CHECKS: { readonly [K in ReadingKey]: (doc: unknown) => doc is ReadingResults[K] } = {
   landing: (doc): doc is LandingResult => isLanding(doc),
   demo: (doc): doc is DemoResult => isDemo(doc),
+  health: (doc): doc is HealthResult => isHealth(doc),
 };

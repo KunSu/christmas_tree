@@ -1,5 +1,6 @@
 import { COUNTRIES } from '../lib/countries';
 import { EVENTS } from './catalog';
+import { SERVER_ERROR_ROUTES } from './readings';
 import type {
   AttentionItem,
   CapacityItem,
@@ -12,6 +13,8 @@ import type {
   DemoView,
   EventsView,
   FunnelCohort,
+  HealthEventsView,
+  HealthResult,
   LandingResult,
   LandingView,
   PhotoRow,
@@ -404,6 +407,71 @@ function demoOf(result: DemoResult, window: WindowKey): DemoView {
   };
 }
 
+function healthEventsOf(result: HealthResult, window: WindowKey): HealthEventsView {
+  const signIn = result.sign_in[window];
+  const settled = signIn.clicked - signIn.in_progress;
+  const wishlist = result.wishlist[window];
+  const uploads = result.photo_uploads[window];
+  const errors = result.server_errors[window];
+  const job = result.daily_job;
+  return {
+    recordingStart: result.recording_start,
+    signIn: {
+      clicked: signIn.clicked,
+      succeeded: signIn.succeeded,
+      inProgress: signIn.in_progress,
+      notSucceeded: settled - signIn.succeeded,
+      failed: signIn.failed,
+      rate: rateOf(signIn.succeeded, settled),
+    },
+    dailyJob: {
+      lastRunAt: job.last_run_at,
+      lastAwakeAt: job.last_awake_at,
+      lastPurged: job.last_purged,
+      lastPurgeFailed: job.last_purge_failed,
+      awake: job.awake_late ? 'alert' : 'none',
+      purge: job.purge_failing ? 'warn' : 'none',
+    },
+    wishlist: { ...wishlist, turnedAway: wishlist.busy + wishlist.full },
+    uploads: { attempts: uploads.attempts, failed: uploads.failed, rate: rateOf(uploads.failed, uploads.attempts), failures: uploads.failures },
+    serverErrors: {
+      byRoute: [...SERVER_ERROR_ROUTES.map((route) => ({ route, count: errors[route] })), { route: 'other' as const, count: errors.other }],
+      all: errors.all,
+      daily: result.server_errors_daily,
+    },
+  };
+}
+
+/** "5 小时前", "3 天前". */
+function ago(iso: string, now: Date): string {
+  const hours = Math.max(0, Math.floor((now.getTime() - Date.parse(iso)) / (60 * 60 * 1000)));
+  return hours < 48 ? `${hours} 小时前` : `${Math.floor(hours / 24)} 天前`;
+}
+
+/** The daily job's two parts, each its own item: the wake-up red, the clean-up yellow. */
+function dailyJobAttention(job: HealthEventsView['dailyJob'], now: Date): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  if (job.awake === 'alert') {
+    items.push({
+      metric: 'cronHealth',
+      status: 'alert',
+      label: '每日定时任务：唤醒',
+      reading: job.lastAwakeAt === null ? '还没有成功唤醒过' : `上次成功唤醒 ${ago(job.lastAwakeAt, now)}`,
+      what: '超过 26 小时没有成功唤醒数据库：Supabase 免费项目闲置 7 天会暂停，全站跟着挂。',
+    });
+  }
+  if (job.purge === 'warn') {
+    items.push({
+      metric: 'cronHealth',
+      status: 'warn',
+      label: '每日定时任务：清理',
+      reading: `上次清理失败 ${grouped(job.lastPurgeFailed ?? 0)} 棵`,
+      what: '最近一次清理有过期的树没删掉：它们和照片会一直占着全站照片上限和文件存储。',
+    });
+  }
+  return items;
+}
+
 // ---------------------------------------------------------------- view
 
 const STATUS_RANK: Record<Status, number> = { none: 0, warn: 1, alert: 2 };
@@ -445,6 +513,13 @@ export function computeView(
       what: `有 ${grouped(wishlist.usCount)} 位美国访客加入了等候名单：网站在美国已经开放，他们可能以为还没开。`,
     });
   }
+  const healthEvents = readableOf(snapshot.readings.health, (r) => healthEventsOf(r, window));
+  if (healthEvents.state === 'ok') {
+    const job = healthEvents.dailyJob;
+    const jobWorst = worst([job.awake, job.purge]);
+    if (jobWorst !== 'none') statuses.cronHealth = jobWorst;
+    attention.push(...dailyJobAttention(job, now));
+  }
   // Red first, then yellow; otherwise in the order above (stable sort).
   attention.sort((a, b) => STATUS_RANK[b.status] - STATUS_RANK[a.status]);
 
@@ -466,5 +541,6 @@ export function computeView(
     events: eventsOf(snapshot),
     landing: readableOf(snapshot.readings.landing, (r) => landingOf(r, window)),
     demo: readableOf(snapshot.readings.demo, (r) => demoOf(r, window)),
+    healthEvents,
   };
 }

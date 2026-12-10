@@ -150,3 +150,39 @@ test('the Demo tree sample reads like the database would answer it, on the landi
   expect(busiest.day.slice(5, 7)).toBe('12');
   expect(demo.visitors_daily.filter((d) => d.count === 0).length).toBeGreaterThanOrEqual(3);
 });
+
+test('the health sample reads like the database would answer it, with the daily job yellow', async () => {
+  const day = '2026-12-10';
+  const { readings } = await debugSnapshotFor(day);
+  if (readings.health.state !== 'ok') throw new Error('no health reading');
+  const health = readings.health.result;
+  expect(health.recording_start).toBe('2025-12-11');
+
+  // The clean-up failed on the last run, the wake-up did not: yellow, not red.
+  const job = health.daily_job;
+  expect(job).toMatchObject({ awake_late: false, purge_failing: true });
+  expect(job.last_purge_failed).toBeGreaterThan(0);
+  expect(job.last_run_at).not.toBeNull();
+  expect(job.last_awake_at).toBe(job.last_run_at);
+  // Yesterday's run, before the sample's 01:00 today.
+  expect(Date.parse(job.last_run_at!)).toBeLessThan(Date.parse('2026-12-10T09:00:00Z'));
+  expect(Date.parse(job.last_run_at!)).toBeGreaterThan(Date.parse('2026-12-09T08:00:00Z'));
+
+  for (const w of ['today', '7d', 'launch'] as const) {
+    const s = health.sign_in[w];
+    expect(s.succeeded + s.in_progress, w).toBeLessThanOrEqual(s.clicked);
+    const u = health.photo_uploads[w];
+    expect(u.failures.reduce((n, f) => n + f.count, 0), w).toBe(u.failed);
+    expect(u.failed, w).toBeLessThanOrEqual(u.attempts);
+    const e = health.server_errors[w];
+    expect(e['/'] + e['/auth/callback'] + e['/start'] + e['/t/[slug]'] + e.other, w).toBe(e.all);
+  }
+  expect(health.sign_in['7d'].clicked).toBeGreaterThan(10);
+  expect(health.sign_in.launch.clicked).toBeGreaterThan(health.sign_in['7d'].clicked);
+  expect(health.wishlist.launch.busy).toBeGreaterThan(0);
+  expect(health.photo_uploads.launch.failed).toBeGreaterThan(0);
+  // Every kind of server error shows up somewhere in the year, the trend covers it.
+  expect(health.server_errors.launch.other).toBeGreaterThan(0);
+  expect(health.server_errors_daily).toHaveLength(365);
+  expect(health.server_errors_daily.reduce((n, d) => n + (d.count ?? 0), 0)).toBe(health.server_errors.launch.all);
+});

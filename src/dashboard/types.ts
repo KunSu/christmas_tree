@@ -132,10 +132,52 @@ export interface DemoResult {
   visitors_daily: SeriesDay[];
 }
 
+/** The four route templates a server error is recorded with (readings.ts `SERVER_ERROR_ROUTES`); anything else is 'other'. */
+export type ServerErrorRoute = '/' | '/auth/callback' | '/start' | '/t/[slug]';
+
+/** One failure kind of photo uploads: its stage and error code (null when none was sent). */
+export interface UploadFailure {
+  stage: string | null;
+  error: string | null;
+  count: number;
+}
+
+/** `christmas_tree.dashboard_health(p_today, p_internal_ids)`. "Now" is the end of p_today, or now while it lasts. */
+export interface HealthResult {
+  /** First recorded LA day, YYYY-MM-DD. */
+  recording_start: string;
+  /**
+   * Grouped by each Visitor ID's first sign-in click in the window: succeeded
+   * = signed in on the same Visitor ID within 30 minutes of it; in_progress =
+   * not yet, and clicked less than 30 minutes ago; failed = failed sign-in
+   * results (Events, not people).
+   */
+  sign_in: Windowed<{ clicked: number; succeeded: number; in_progress: number; failed: number }>;
+  /** The current state (ISO timestamps). */
+  daily_job: {
+    last_run_at: string | null;
+    /** The last run that woke the database. */
+    last_awake_at: string | null;
+    last_purged: number | null;
+    last_purge_failed: number | null;
+    /** Red: more than 26 hours without a successful wake-up. */
+    awake_late: boolean;
+    /** Yellow: the last run's clean-up failed. */
+    purge_failing: boolean;
+  };
+  wishlist: Windowed<{ opens: number; ok: number; busy: number; full: number; failed: number }>;
+  /** One attempt per file; failures most first. */
+  photo_uploads: Windowed<{ attempts: number; failed: number; failures: UploadFailure[] }>;
+  server_errors: Windowed<Record<ServerErrorRoute | 'other' | 'all', number>>;
+  /** Server errors per day. */
+  server_errors_daily: SeriesDay[];
+}
+
 /** Every reading function's result, by Dashboard group. A new function adds its key here. */
 export interface ReadingResults {
   landing: LandingResult;
   demo: DemoResult;
+  health: HealthResult;
 }
 
 export type ReadingKey = keyof ReadingResults;
@@ -309,6 +351,30 @@ export interface DemoView {
   visitorsDaily: SeriesDay[];
 }
 
+/** 健康's Event-based numbers for the window (the daily job is the current state). */
+export interface HealthEventsView {
+  /** 'launch' (上线以来) starts here for these numbers. */
+  recordingStart: string;
+  /** rate = succeeded / (clicked − inProgress), null when none is settled yet. */
+  signIn: { clicked: number; succeeded: number; inProgress: number; notSucceeded: number; failed: number; rate: number | null };
+  dailyJob: {
+    lastRunAt: string | null;
+    lastAwakeAt: string | null;
+    lastPurged: number | null;
+    lastPurgeFailed: number | null;
+    /** The wake-up part: red when late. */
+    awake: Extract<Status, 'none' | 'alert'>;
+    /** The clean-up part: yellow when it failed. */
+    purge: Extract<Status, 'none' | 'warn'>;
+  };
+  /** turnedAway = busy + full: real people refused, with no trace in the table. */
+  wishlist: { opens: number; ok: number; busy: number; full: number; failed: number; turnedAway: number };
+  /** rate = failed / attempts, null without attempts. */
+  uploads: { attempts: number; failed: number; rate: number | null; failures: UploadFailure[] };
+  /** The four route templates in order, then 'other'. */
+  serverErrors: { byRoute: { route: ServerErrorRoute | 'other'; count: number }[]; all: number; daily: SeriesDay[] };
+}
+
 export interface DashboardView {
   window: WindowKey;
   /** ISO timestamp of `now`. */
@@ -373,4 +439,6 @@ export interface DashboardView {
 
   /** 示例树, from `dashboard_demo()`. */
   demo: Readable<DemoView>;
+  /** 健康's Event-based numbers, from `dashboard_health()`. */
+  healthEvents: Readable<HealthEventsView>;
 }
