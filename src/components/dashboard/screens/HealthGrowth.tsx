@@ -1,7 +1,7 @@
 import { METRIC_BY_KEY, metricsOf, type MetricKey } from '../../../dashboard/catalog';
 import type { CapacityItem, DashboardView } from '../../../dashboard/types';
 import { StatusMark } from '../Badges';
-import { fmtAmount, fmtCapacityPct, fmtInt, fmtPct } from '../format';
+import { fmtAmount, fmtBytes, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import Icon from '../Icon';
 import MetricCard from '../MetricCard';
 import { Tier } from '../Screen';
@@ -111,6 +111,11 @@ function Capacity({ items, egressUrl }: { items: CapacityItem[]; egressUrl: stri
               {/* 80%: where yellow starts */}
               <span aria-hidden="true" className="absolute -inset-y-[3px] left-[80%] w-[1.5px] bg-db-mfg2 opacity-70" />
             </div>
+            {item.eventsBytes !== undefined ? (
+              <p className="mt-1.5 text-[12px] tabular-nums text-db-mfg">
+                {item.eventsBytes === null ? '其中 Events 表：读不到' : `其中 Events 表 ${fmtBytes(item.eventsBytes)}`}
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -153,14 +158,14 @@ function Rest({
   );
 }
 
-/** 首页 and 示例树: everything waits for events in this release. */
+/** 首页 and 示例树: everything waits for its numbers to be computed from the Events (PR 4). */
 export function PendingGroup({ group, view, windowLabel, query }: Props & { group: 'landing' | 'demo' }) {
   const metrics = metricsOf(group).sort((a, b) => Number(b.focus) - Number(a.focus));
   return (
     <>
       <p className="mt-6 flex items-start gap-2 rounded-xl border border-dashed border-db-line2 px-4 py-3 text-[12.5px] text-db-mfg">
         <Icon name="info" className="mt-0.5 size-4" />
-        这一组的数都要靠页面访问和点击的记录，记录还没接入，所以现在全部是待接入，不放假数。
+        这一组的数要按页面访问和点击的记录来算。记录已经开始（见记录接入），但这些数还没按记录算出来，所以现在全部是待接入，不放假数。
       </p>
       <div className="mt-3.5 grid gap-3.5 md:grid-cols-2">
         {metrics.map((m) => (

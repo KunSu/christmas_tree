@@ -13,6 +13,6 @@ export async function loadTree(slug: string, pin?: string): Promise<TreeLookup> 
   if (!SLUG.test(slug)) return { status: 'not-found' };
   const supabase = await createClient();
   const { data, error } = await supabase.schema('christmas_tree').rpc('get_tree', pin === undefined ? { slug } : { slug, pin });
-  if (error) throw new Error(`get_tree(${slug}) failed: ${error.message}`);
+  if (error) throw new Error(`get_tree failed: ${error.message}`); // never the slug: it opens the tree
   return lookupFromGetTree(slug, data as GetTreeResponse, process.env.NEXT_PUBLIC_SUPABASE_URL!);
 }

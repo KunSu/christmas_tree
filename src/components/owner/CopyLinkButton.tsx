@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { recordEvent } from '../../events/client';
 import { GLASS_PILL } from '../glass';
 
 async function copyText(text: string): Promise<boolean> {
@@ -24,12 +25,15 @@ async function copyText(text: string): Promise<boolean> {
 
 export default function CopyLinkButton({
   url,
+  treeId,
   label,
   text = 'Copy',
   className = '',
   onCopied,
 }: {
   url: string;
+  /** The tree's id: the copy_link Event carries it and nothing else about the tree. */
+  treeId: string;
   /** Accessible name. */
   label: string;
   /** Visible word when idle. */
@@ -53,7 +57,9 @@ export default function CopyLinkButton({
       onClick={async () => {
         const ok = await copyText(url);
         setState(ok ? 'copied' : 'failed');
-        if (ok) onCopied?.();
+        if (!ok) return;
+        recordEvent('copy_link', undefined, { treeId });
+        onCopied?.();
       }}
       className={`${GLASS_PILL} inline-flex shrink-0 items-center justify-center gap-1.5 px-4 py-1.5 text-sm ${
         state === 'copied' ? '!border-emerald-300/50 !bg-emerald-400/20' : ''

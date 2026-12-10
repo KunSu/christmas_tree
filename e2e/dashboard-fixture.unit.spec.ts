@@ -5,6 +5,7 @@ import {
   FIXTURE_MAX_USERS_PER_PAGE,
   DASHBOARD_READS,
   dashboardFixtureFetch,
+  EVENTS_SUMMARY,
   headerFrom,
   PHOTOS,
   SITE_PHOTO_COUNT,
@@ -64,6 +65,13 @@ test.describe('answerDashboardRequest: matching', () => {
     const res = answerDashboardRequest(url('/rest/v1/rpc/dashboard_sizes'), { method: 'POST' });
     const body = await res!.json();
     expect(body).toEqual([SIZES]);
+  });
+
+  test('events_summary answers the document itself, not a row array (a scalar jsonb function)', async () => {
+    const res = answerDashboardRequest(url('/rest/v1/rpc/events_summary'), { method: 'POST' });
+    const body = await res!.json();
+    expect(body).toEqual(EVENTS_SUMMARY);
+    expect(Array.isArray(body)).toBe(false);
   });
 
   test('a request with no method defaults to GET', async () => {

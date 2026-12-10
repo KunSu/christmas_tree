@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { recordEvent } from '../../events/client';
 import { GLASS_PILL } from '../glass';
 import WishlistForm from './WishlistForm';
 import { WISHLIST_COPY } from './wishlistCopy';
@@ -24,6 +25,7 @@ export default function WishlistDialog() {
   const open = () => {
     const el = dialog.current;
     if (!el || el.open) return;
+    recordEvent('wishlist_open');
     document.body.style.overflow = 'hidden';
     el.showModal();
     el.querySelector<HTMLElement>('input[name="first_name"]')?.focus();

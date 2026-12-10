@@ -62,9 +62,10 @@ test('further down: three steps of the demo tree\'s own photos, the demo tree li
   expect(srcs).toHaveLength(8);
   for (const src of srcs) expect(demoThumbs.has(src), `${src} is a demo tree photo`).toBe(true);
   await expect(page.getByText(demo.photos[0].message)).toBeVisible();
-  // Step 3 is a link card to the demo tree, with no tree of its own.
+  // Step 3 is a link card to the demo tree, with no tree of its own. The
+  // query flag lets the demo tree's own page_view say it came from here.
   const demoLink = page.getByRole('link', { name: /Open the demo tree/ });
-  await expect(demoLink).toHaveAttribute('href', '/t/demo');
+  await expect(demoLink).toHaveAttribute('href', '/t/demo?from=landing');
   await expect(page.locator('canvas')).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Privacy' }).first()).toHaveAttribute('href', '/privacy');
   await expect(page.locator('footer')).toHaveText('A MinionAI project');
@@ -74,7 +75,7 @@ test('further down: three steps of the demo tree\'s own photos, the demo tree li
   await expect(page.locator('body')).not.toContainText(/\b20\b|\/ 80|up to \d|limit/i);
 
   await demoLink.click();
-  await expect(page).toHaveURL(`${NEW_BASE_URL}/t/demo`);
+  await expect(page).toHaveURL(`${NEW_BASE_URL}/t/demo?from=landing`);
   await expect(page.getByText('Preparing for Christmas...')).toBeHidden();
   await expect(page.getByRole('link', { name: 'Make your own tree' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Photo credits' })).toHaveCount(0);
@@ -93,6 +94,16 @@ test('the privacy page says what is kept, who sees it and how to delete it', asy
   await expect(text).toContainText('Only people with that link can open the tree');
   await expect(text).toContainText('or 30 days after you delete the tree');
   await expect(text).toContainText('we keep the tree for 30 days so you can restore it. After 30 days the tree, its photos and its lines are deleted for good.');
+  // The four points the Events spec requires, and the old "no ads or trackers" sentence gone.
+  await expect(text).toContainText('no ads and no third-party trackers');
+  await expect(text).toContainText('counts its own visits and clicks, using a random ID cookie');
+  await expect(text).toContainText('holds no name, email address or IP address');
+  await expect(text).toContainText("we keep these records for 400 days and don’t sell them or share them with anyone else");
+  await expect(text).toContainText('we keep these records for 400 days');
+  await expect(page.getByText('Last updated 9 December 2026.')).toBeVisible();
+  // Deleting an account leaves the site's own records of it, without name or email, for up to 400 days.
+  await expect(text).toContainText('are kept for up to 400 days after each one, without your name or email address');
+  await expect(text).not.toContainText('There are no ads or trackers.');
 });
 
 test('a new owner names their first tree and lands in it', async ({ page }) => {

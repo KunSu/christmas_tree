@@ -15,7 +15,7 @@ interface FakeOptions {
   /** The insert's answer, or 'network' for a request that never got one. */
   insert?: Answer | 'network';
   /** Per upload (in order): 'network' throws, a number is a Storage error with that HTTP status (0: no response). */
-  uploads?: ('ok' | 'network' | number)[];
+  uploads?: ('ok' | 'network' | number | { status: number; code: string })[];
   /** How many storage.remove calls fail before one succeeds (Infinity: all fail). */
   removeFailures?: number;
   /** What storage.list returns for the folder, or 'error'. */
@@ -24,9 +24,9 @@ interface FakeOptions {
   rows?: { thumb_path: string; full_path: string }[] | 'error';
 }
 
-function storageError(status: number) {
-  // Mirrors storage-js: an API error carries the HTTP status, an unknown (network) one does not.
-  return status ? { name: 'StorageApiError', message: `HTTP ${status}`, status } : { name: 'StorageUnknownError', message: 'fetch failed' };
+function storageError(status: number, code?: string) {
+  // Mirrors storage-js: an API error carries the HTTP status (and Storage's code when its answer had one), an unknown (network) one does not.
+  return status ? { name: 'StorageApiError', message: `HTTP ${status}`, status, code } : { name: 'StorageUnknownError', message: 'fetch failed' };
 }
 
 function fakeClient(opts: FakeOptions) {
@@ -38,6 +38,7 @@ function fakeClient(opts: FakeOptions) {
       const how = uploads.shift() ?? 'ok';
       if (how === 'network') throw new TypeError('fetch failed');
       if (typeof how === 'number') return { data: null, error: storageError(how) };
+      if (typeof how === 'object') return { data: null, error: storageError(how.status, how.code) };
       calls.uploaded.push(path);
       return { data: { path }, error: null };
     },
@@ -91,7 +92,7 @@ test.describe('adding a photo when a write fails', () => {
   test('a refusal from the database removes the uploaded files', async () => {
     const { client, calls } = fakeClient({ insert: { data: null, error: { code: 'P0001', message: 'tree_photo_limit' }, status: 400 } });
     const result = await addPhoto('t', prepared, client);
-    expect(result).toEqual({ ok: false, message: 'This tree is full: it holds 20 photos. Delete one to add another.' });
+    expect(result).toEqual({ ok: false, message: 'This tree is full: it holds 20 photos. Delete one to add another.', stage: 'insert', code: 'tree_photo_limit' });
     expect(calls.uploaded).toHaveLength(2);
     expect(calls.removed).toEqual([calls.uploaded]);
   });
@@ -99,7 +100,7 @@ test.describe('adding a photo when a write fails', () => {
   test('files swept before the row landed: the owner is asked to add the photo again', async () => {
     const { client, calls } = fakeClient({ insert: { data: null, error: { code: 'P0001', message: 'photo_files_missing' }, status: 400 } });
     const result = await addPhoto('t', prepared, client);
-    expect(result).toEqual({ ok: false, message: 'The upload was interrupted. Please add this photo again.' });
+    expect(result).toEqual({ ok: false, message: 'The upload was interrupted. Please add this photo again.', stage: 'insert', code: 'photo_files_missing' });
     expect(calls.removed).toEqual([calls.uploaded]);
   });
 
@@ -108,27 +109,29 @@ test.describe('adding a photo when a write fails', () => {
       insert: { data: null, error: { code: '23514', message: 'photos_caption_check' }, status: 400 },
       removeFailures: 1,
     });
-    expect((await addPhoto('t', prepared, client)).ok).toBe(false);
+    expect(await addPhoto('t', prepared, client)).toMatchObject({ ok: false, stage: 'insert', code: '23514' });
     expect(calls.removed).toEqual([calls.uploaded, calls.uploaded]);
   });
 
   test('a lost answer to the insert keeps the files, since the row may be there', async () => {
     const { client, calls } = fakeClient({ insert: 'network' });
-    expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN });
+    // No answer, so no code.
+    expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN, stage: 'insert' });
     expect(calls.uploaded).toHaveLength(2);
     expect(calls.removed).toEqual([]);
   });
 
   test('a server error on the insert keeps the files', async () => {
     const { client, calls } = fakeClient({ insert: { data: null, error: { message: 'upstream timeout' }, status: 504 } });
-    expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN });
+    // No code of its own: the HTTP status stands in.
+    expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN, stage: 'insert', code: '504' });
     expect(calls.removed).toEqual([]);
   });
 
   test('a lost answer to an upload keeps the file already up, and stops before the insert', async () => {
     for (const lost of ['network', 0] as const) {
       const { client, calls } = fakeClient({ uploads: ['ok', lost] });
-      expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN });
+      expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN, stage: 'upload' });
       expect(calls.uploaded).toHaveLength(1);
       expect(calls.removed, String(lost)).toEqual([]);
     }
@@ -136,9 +139,19 @@ test.describe('adding a photo when a write fails', () => {
 
   test('an upload Storage refuses removes the file already up', async () => {
     const { client, calls } = fakeClient({ uploads: ['ok', 403] });
-    expect((await addPhoto('t', prepared, client)).ok).toBe(false);
+    expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN, stage: 'upload', code: '403' });
     expect(calls.removed).toEqual([calls.uploaded]);
   });
+});
+
+test('Storage\'s own code is kept when its answer has one', async () => {
+  const { client } = fakeClient({ uploads: [{ status: 409, code: 'ResourceAlreadyExists' }] });
+  expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN, stage: 'upload', code: 'ResourceAlreadyExists' });
+});
+
+test('a code is only ever a short token: free text from the database is left out', async () => {
+  const { client } = fakeClient({ insert: { data: null, error: { code: 'not a code', message: 'new row violates row-level security policy' }, status: 0 } });
+  expect(await addPhoto('t', prepared, client)).toEqual({ ok: false, message: AGAIN, stage: 'insert' });
 });
 
 test.describe('sweeping files no row points at', () => {

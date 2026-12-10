@@ -198,11 +198,14 @@ function headline(key: GroupKey, view: DashboardView, windowLabel: string): Head
         status: statusOf(key),
       };
     case 'events':
-      return { value: `0 / ${EVENTS.length}`, caption: '个事件已接入', state: null, status: 'none' };
+      if (view.events.unreadableReason) {
+        return { value: null, caption: `读不到（${view.events.unreadableReason}）`, state: null, status: 'warn' };
+      }
+      return { value: `${view.events.perName.filter((e) => e.arriving).length} / ${EVENTS.length}`, caption: '个事件近 7 天已接入', state: null, status: 'none' };
     case 'definitions':
       return { value: String(METRICS.length), caption: '个指标的口径和来源', state: null, status: 'none' };
     default:
-      return { value: null, caption: '待接入：要先记录页面访问和点击', state: 'pending', status: statusOf(key) };
+      return { value: null, caption: '待接入：记录已开始，这个数还没按记录算出来', state: 'pending', status: statusOf(key) };
   }
 }
 

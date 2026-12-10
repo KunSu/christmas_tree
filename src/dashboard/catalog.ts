@@ -66,10 +66,8 @@ export interface EventDef {
   key: EventKey;
   /** Plain words, e.g. "打开了一个页面". */
   label: string;
-  /** Where it is recorded: 浏览器 / 服务端 / 数据库. */
+  /** Where it is recorded: 浏览器 / 服务端 / 数据库. Whether any arrived is the 记录接入 screen's live reading. */
   side: string;
-  /** All planned events are 待接入 in this PR. */
-  status: 'pending';
 }
 
 export type MetricKey =
@@ -194,14 +192,14 @@ export const METRICS: readonly MetricDef[] = [
       '专属域名的首页直接显示那棵树，不算一次首页浏览。',
       '登录失败跳回首页，不算一次新的首页浏览。',
     ],
-    source: '需要新增浏览事件。',
+    source: '读取浏览事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('landingSignInClicks', 'landing', '点登录', 'sign-in-clicks', {
     dataState: 'pending',
     waitsFor: ['click_sign_in'],
     definition: '点击登录按钮的访客数和点击次数，按出现在首屏还是页面底部拆开统计。',
     caveats: ['首页上有两处登录按钮，分别统计。'],
-    source: '需要新增点击事件。',
+    source: '读取点击事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('landingSignInRate', 'landing', '登录点击率', 'sign-in-rate', {
     dataState: 'pending',
@@ -219,14 +217,14 @@ export const METRICS: readonly MetricDef[] = [
       '页面一挂载就计入，不等 3D 场景出图，这样 3D 加载失败的人也在分母里。',
       '首页首屏嵌的示例树预览不算一次示例树页面浏览，只有真正打开示例树页面才算。',
     ],
-    source: '需要新增浏览事件。',
+    source: '读取浏览事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('demoMakeOwnClicks', 'demo', '点"做一棵自己的树"', 'make-own-clicks', {
     dataState: 'pending',
     waitsFor: ['click_make_own'],
     definition: '在示例树页面点击"做一棵自己的树"的访客数和点击次数。',
     caveats: ['同一个按钮也出现在"找不到"和"已删除"的树页面上，那两处的点击单独统计，不会混进这里。'],
-    source: '需要新增点击事件。',
+    source: '读取点击事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('demoMakeOwnRate', 'demo', '示例树点击率', 'make-own-rate', {
     dataState: 'pending',
@@ -240,7 +238,7 @@ export const METRICS: readonly MetricDef[] = [
     waitsFor: ['page_view', 'click_open_demo'],
     definition: '首页到示例树的点击率：未登录访客中点了"打开示例树"的人数除以首页未登录访客数。',
     caveats: ['用来回答示例树到底有没有被看到；示例树访客数偏低时，先看看是不是入口的问题。'],
-    source: '需要新增点击事件。',
+    source: '读取点击事件（已在记录，这个数还没按记录算出来）。',
   }),
 
   metric('funnelArrived', 'funnel', '到达首页', 'arrived', {
@@ -248,14 +246,14 @@ export const METRICS: readonly MetricDef[] = [
     waitsFor: ['page_view'],
     definition: '新树主转化漏斗第一步：到达首页的未登录访客，包括直接到首页的和经示例树点击回到首页的。',
     caveats: [],
-    source: '需要新增浏览事件。',
+    source: '读取浏览事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('funnelClickedSignIn', 'funnel', '点登录', 'clicked-sign-in', {
     dataState: 'pending',
     waitsFor: ['click_sign_in'],
     definition: '漏斗第二步：点击了登录按钮。',
     caveats: [],
-    source: '需要新增点击事件。',
+    source: '读取点击事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('funnelSignedUp', 'funnel', '注册成功', 'signed-up', {
     dataState: 'ready',
@@ -280,7 +278,7 @@ export const METRICS: readonly MetricDef[] = [
     waitsFor: ['tree_view'],
     definition: '漏斗第六步：这棵树第一次被不是 Owner 的真人打开。',
     caveats: [],
-    source: '需要新增浏览事件。',
+    source: '读取浏览事件（已在记录，这个数还没按记录算出来）。',
   }),
 
   metric('signInSuccessRate', 'health', '登录成功率', 'sign-in-success', {
@@ -292,7 +290,7 @@ export const METRICS: readonly MetricDef[] = [
       '按点击分组，同一个访客多次点击只算一次；点击后还没等到结果的算"进行中"。',
       '另外单独列出跳回首页提示登录失败的次数。',
     ],
-    source: '需要新增点击事件和登录结果事件。',
+    source: '读取点击事件和登录结果事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('capacity', 'health', '容量水位', 'capacity', {
     dataState: 'ready',
@@ -311,7 +309,7 @@ export const METRICS: readonly MetricDef[] = [
     waitsFor: ['cron_run'],
     definition: '每天的唤醒和清理定时任务是否健康：唤醒太久没有成功记标红，当天清理失败次数大于零记标黄。',
     caveats: ['"清理"指的是把删除已满 30 天的树连同它的照片永久移除；清理失败会让过期的树和照片一直占着全站的照片上限和存储空间。'],
-    source: '需要新增定时任务运行事件。',
+    source: '读取定时任务运行事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('wishlistRefusals', 'health', '等候名单被拒', 'wishlist-refusals', {
     dataState: 'pending',
@@ -319,21 +317,21 @@ export const METRICS: readonly MetricDef[] = [
     waitsFor: ['wishlist_open', 'wishlist_result'],
     definition: '等候名单提交被拒的次数，按成功、繁忙、已满、失败分类统计。',
     caveats: ['繁忙和已满都意味着真人被挡在门外，而等候名单表里完全看不到痕迹，必须靠这个事件才能发现。'],
-    source: '需要新增提交结果事件。',
+    source: '读取提交结果事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('photoUploadFailures', 'health', '照片上传失败率', 'upload-failures', {
     dataState: 'pending',
     waitsFor: ['photo_upload'],
     definition: '照片上传失败率：按文件计算，失败次数除以全部尝试次数，并按失败原因拆分。',
     caveats: ['压缩在浏览器里完成，压缩失败时服务端完全看不到，必须靠这个事件才能发现。'],
-    source: '需要新增上传事件。',
+    source: '读取上传事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('serverErrors', 'health', '服务端错误', 'server-errors', {
     dataState: 'pending',
     waitsFor: ['server_error'],
     definition: '服务端在主要路由上的错误次数，按路由分类统计。',
     caveats: ['最常见的故障是数据库本身不可用，这种情况下事件也写不进去，是这项指标的盲区。'],
-    source: '需要新增服务端错误事件。',
+    source: '读取服务端错误事件（已在记录，这个数还没按记录算出来）。',
   }),
 
   metric('deliveredTrees', 'growth', '被送达的树', 'delivered-trees', {
@@ -342,7 +340,7 @@ export const METRICS: readonly MetricDef[] = [
     waitsFor: ['tree_view', 'tree_created'],
     definition: '北极星指标：当天和累计有多少棵树被送达，即至少被一位不是 Owner 的真人打开过；另外给出送达率，取创建已满 72 小时的树作为分母。',
     caveats: ['示例树和导入的树永远不计入。'],
-    source: '需要新增浏览事件，并结合树表。',
+    source: '读取浏览事件，并结合树表（浏览事件已在记录，这个数还没按记录算出来）。',
   }),
   metric('emptyTreeRate', 'growth', '空树率', 'empty-trees', {
     dataState: 'ready',
@@ -357,28 +355,28 @@ export const METRICS: readonly MetricDef[] = [
     waitsFor: ['scene_start', 'scene_load'],
     definition: '3D 场景加载失败率：按页面和设备拆分，分母是场景开始加载的次数，分子是加载失败（不支持或超时）的次数；另外给出出图耗时的中位数。',
     caveats: [],
-    source: '需要新增场景加载事件。',
+    source: '读取场景加载事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('visitorsPerDeliveredTree', 'growth', '每棵送达树的访客', 'visitors-per-tree', {
     dataState: 'pending',
     waitsFor: ['tree_view', 'copy_link'],
     definition: '每棵送达树的外部访客数中位数；另外给出"复制过链接已满 48 小时仍然 0 访客"的树数。',
     caveats: ['只统计复制过链接的树，没有复制过链接的树看不出"发出去"的时间，不计入这一项。'],
-    source: '需要新增浏览事件和复制链接事件。',
+    source: '读取浏览事件和复制链接事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('pinFriction', 'growth', 'PIN 摩擦', 'pin-friction', {
     dataState: 'pending',
     waitsFor: ['pin_result'],
     definition: 'PIN 摩擦：以访客和树的组合为单位，看到 PIN 页面的组合中最终输对的比例，以及触发锁定的组合数；另外给出当前被锁定的树数。',
     caveats: ['锁定的组合多，往往说明 Owner 给错了 PIN，或者没有把 PIN 告诉对方；这些树永远到不了"被送达"这一步。'],
-    source: '需要新增 PIN 结果事件；当前被锁的树直接读树表。',
+    source: '读取 PIN 结果事件；当前被锁的树直接读树表（PIN 结果事件已在记录，这个数还没按记录算出来）。',
   }),
   metric('deletionSignals', 'growth', '删除信号', 'deletions', {
     dataState: 'pending',
     waitsFor: ['tree_deleted', 'tree_restored'],
     definition: '每天删除、永久删除、恢复的次数。',
     caveats: ['刚建完就永久删除的次数偏多，往往是体验上的问题。'],
-    source: '需要新增树的变更事件。',
+    source: '读取树的变更事件（已在记录，这个数还没按记录算出来）。',
   }),
   metric('ceilings', 'growth', '触顶', 'ceilings', {
     dataState: 'ready',
@@ -392,30 +390,30 @@ export const METRICS: readonly MetricDef[] = [
     waitsFor: ['photo_added', 'copy_link', 'page_view'],
     definition: '回访 Owner：第一次建树已满 7 天的 Owner 中，在建树当天之外的另一个自然日还有过动作的比例。',
     caveats: ['不能用最近一次登录时间：那个字段每次都会被覆盖，而登录状态会一直续期，回访的人不一定会再走一次登录流程。'],
-    source: '需要新增 Owner 侧的浏览和操作事件。',
+    source: '读取 Owner 侧的浏览和操作事件（已在记录，这个数还没按记录算出来）。',
   }),
 ];
 
 export const EVENTS: readonly EventDef[] = [
-  { key: 'page_view', label: '打开了一个页面', side: '浏览器', status: 'pending' },
-  { key: 'tree_view', label: '树的页面渲染完成（设了 PIN 的树在 PIN 通过之后）', side: '浏览器', status: 'pending' },
-  { key: 'click_sign_in', label: '点击了登录按钮', side: '浏览器', status: 'pending' },
-  { key: 'click_open_demo', label: '点击了去示例树的链接', side: '浏览器', status: 'pending' },
-  { key: 'click_make_own', label: '点击了"做一棵自己的树"', side: '浏览器', status: 'pending' },
-  { key: 'auth_result', label: '登录流程返回了结果', side: '服务端', status: 'pending' },
-  { key: 'wishlist_open', label: '打开了加入等候名单的表单', side: '浏览器', status: 'pending' },
-  { key: 'wishlist_result', label: '提交了等候名单表单并收到结果', side: '浏览器', status: 'pending' },
-  { key: 'tree_created', label: '新建了一棵树', side: '数据库', status: 'pending' },
-  { key: 'photo_added', label: '给一棵树加了一张照片', side: '数据库', status: 'pending' },
-  { key: 'tree_deleted', label: '删除了一棵树（软删除、永久删除或清理）', side: '数据库', status: 'pending' },
-  { key: 'tree_restored', label: '恢复了一棵被删除的树', side: '数据库', status: 'pending' },
-  { key: 'photo_upload', label: '尝试上传了一张照片', side: '浏览器', status: 'pending' },
-  { key: 'copy_link', label: '复制了分享链接', side: '浏览器', status: 'pending' },
-  { key: 'pin_result', label: '输入 PIN 后收到了结果', side: '浏览器', status: 'pending' },
-  { key: 'scene_start', label: '3D 场景开始加载', side: '浏览器', status: 'pending' },
-  { key: 'scene_load', label: '3D 场景的加载流程结束', side: '浏览器', status: 'pending' },
-  { key: 'server_error', label: '服务端出现了一次错误', side: '服务端', status: 'pending' },
-  { key: 'cron_run', label: '每日定时任务运行了一次', side: '服务端', status: 'pending' },
+  { key: 'page_view', label: '打开了一个页面', side: '浏览器' },
+  { key: 'tree_view', label: '树的页面渲染完成（设了 PIN 的树在 PIN 通过之后）', side: '浏览器' },
+  { key: 'click_sign_in', label: '点击了登录按钮', side: '浏览器' },
+  { key: 'click_open_demo', label: '点击了去示例树的链接', side: '浏览器' },
+  { key: 'click_make_own', label: '点击了"做一棵自己的树"', side: '浏览器' },
+  { key: 'auth_result', label: '登录流程返回了结果', side: '服务端' },
+  { key: 'wishlist_open', label: '打开了加入等候名单的表单', side: '浏览器' },
+  { key: 'wishlist_result', label: '提交了等候名单表单并收到结果', side: '浏览器' },
+  { key: 'tree_created', label: '新建了一棵树', side: '数据库' },
+  { key: 'photo_added', label: '给一棵树加了一张照片', side: '数据库' },
+  { key: 'tree_deleted', label: '删除了一棵树（软删除、永久删除或清理）', side: '数据库' },
+  { key: 'tree_restored', label: '恢复了一棵被删除的树', side: '数据库' },
+  { key: 'photo_upload', label: '尝试上传了一张照片', side: '浏览器' },
+  { key: 'copy_link', label: '复制了分享链接', side: '浏览器' },
+  { key: 'pin_result', label: '显示了 PIN 输入框，或输入 PIN 后收到了结果', side: '浏览器' },
+  { key: 'scene_start', label: '3D 场景开始加载', side: '浏览器' },
+  { key: 'scene_load', label: '3D 场景的加载流程结束', side: '浏览器' },
+  { key: 'server_error', label: '服务端出现了一次错误', side: '服务端' },
+  { key: 'cron_run', label: '每日定时任务运行了一次', side: '服务端' },
 ];
 
 /** 通用口径: time zone, windows, UV, PV, CTR, environment, internal traffic, bots, host, device. */

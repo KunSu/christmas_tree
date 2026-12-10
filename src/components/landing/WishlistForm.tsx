@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { createClient } from '../../lib/supabase/client';
+import { recordEvent } from '../../events/client';
 import { COUNTRIES } from '../../lib/countries';
 import { GLASS_PILL } from '../glass';
 import { WISHLIST_COPY } from './wishlistCopy';
@@ -40,6 +41,10 @@ export default function WishlistForm({ onDone, onClose }: { onDone?: () => void;
         email: String(data.get('email') ?? ''),
         country: String(data.get('country') ?? ''),
       });
+    // Read the database's own error code before it turns into UI text.
+    recordEvent('wishlist_result', {
+      result: !error ? 'ok' : error.message === 'wishlist_busy' ? 'busy' : error.message === 'wishlist_full' ? 'full' : 'failed',
+    });
     setState(!error ? 'done' : THROTTLED.includes(error.message) ? 'busy' : 'failed');
     if (!error) onDone?.();
   };

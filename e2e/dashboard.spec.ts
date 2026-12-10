@@ -1,7 +1,15 @@
 import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
 import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
-import { WISHLIST_NEWEST, WISHLIST_OLDEST, WISHLIST_COUNT } from './fixtures/dashboard';
+import { fmtBytes } from '../src/components/dashboard/format';
+import {
+  EVENTS_ARRIVING_NAME,
+  EVENTS_BYTES,
+  EVENTS_PENDING_NAME,
+  WISHLIST_NEWEST,
+  WISHLIST_OLDEST,
+  WISHLIST_COUNT,
+} from './fixtures/dashboard';
 import { createTestOwner, deleteTestOwner } from './support/auth';
 import {
   assertFixtureServer,
@@ -182,6 +190,19 @@ test.describe('the allowlisted account', () => {
     expect(problems).toEqual([]);
   });
 
+  test('the overview counts the Event names that arrived, not a fixed 0', async ({ page }) => {
+    await openDashboard(page, '/dashboard');
+    // The fixture has exactly one name arriving (EVENTS_ARRIVING_NAME).
+    await expect(page.getByText('1 / 19', { exact: true })).toBeVisible();
+    await expect(page.getByText('个事件近 7 天已接入')).toBeVisible();
+  });
+
+  test('the database capacity row shows how much of it is the Events table', async ({ page }) => {
+    await openDashboard(page, '/dashboard/health');
+    const row = page.getByRole('listitem').filter({ has: page.getByRole('meter', { name: '数据库' }) });
+    await expect(row.getByText(`其中 Events 表 ${fmtBytes(EVENTS_BYTES)}`, { exact: true })).toBeVisible();
+  });
+
   test('every funnel step says whether it has data', async ({ page }) => {
     await openDashboard(page, '/dashboard/funnel');
     const steps = page.getByRole('region', { name: '六步，从到达首页到礼物送到' }).getByRole('listitem');
@@ -211,6 +232,27 @@ test.describe('the allowlisted account', () => {
     await expect(page.getByRole('link', { name: /导出|下载|复制|export|download|copy|csv/i })).toHaveCount(0);
     // Hydration problems surface as console errors once the page is interactive.
     await page.getByRole('button', { name: '切换主题' }).click();
+    expect(problems).toEqual([]);
+  });
+
+  test('记录接入 shows an arriving Event, a pending one, the turned-away counts and the Events table size', async ({ page }) => {
+    const problems = watchForErrors(page);
+    await openDashboard(page, '/dashboard/events');
+
+    const arrivingRow = page.locator(`#event-${EVENTS_ARRIVING_NAME}`);
+    await expect(arrivingRow.getByText('已接入', { exact: true })).toBeVisible();
+    await expect(arrivingRow.getByText('—', { exact: true })).toHaveCount(0);
+
+    const pendingRow = page.locator(`#event-${EVENTS_PENDING_NAME}`);
+    await expect(pendingRow.getByText('待接入', { exact: true })).toBeVisible();
+    await expect(pendingRow.getByText('—', { exact: true })).toBeVisible();
+
+    await expect(page.getByText('站点繁忙')).toBeVisible();
+    await expect(page.getByText('这个浏览器太频繁')).toBeVisible();
+    await expect(page.getByRole('cell', { name: '7', exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: '3', exact: true })).toBeVisible();
+
+    await expect(page.getByText(fmtBytes(EVENTS_BYTES), { exact: true })).toBeVisible();
     expect(problems).toEqual([]);
   });
 });

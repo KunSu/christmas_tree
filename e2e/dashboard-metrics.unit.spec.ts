@@ -23,6 +23,7 @@ function snapshot(parts: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
     photos: [],
     sitePhotoCount: 0,
     sizes: { state: 'ok', dbBytes: 0, storageBytes: 0 },
+    eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 0 },
     ...parts,
   };
 }
@@ -243,6 +244,22 @@ test.describe('capacity', () => {
     expect(capacity(snapshot({ wishlist: rows.slice(1) })).wishlistRows.status).toBe('none');
   });
 
+  test('the database row carries the Events table size; no other row does', () => {
+    const c = capacity(
+      snapshot({
+        sizes: { state: 'ok', dbBytes: 50 * MB, storageBytes: 0 },
+        eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 3 * MB },
+      }),
+    );
+    expect(c.database).toMatchObject({ used: 50 * MB, eventsBytes: 3 * MB });
+    for (const key of ['sitePhotos', 'wishlistRows', 'fileStorage'] as const) expect(c[key].eventsBytes).toBeUndefined();
+    // The summary missing or failed: the Events part is unknown, the row itself is unchanged.
+    for (const state of ['missing', 'error'] as const) {
+      const d = capacity(snapshot({ sizes: { state: 'ok', dbBytes: 50 * MB, storageBytes: 0 }, eventsSummary: { state } })).database;
+      expect(d).toMatchObject({ used: 50 * MB, status: 'none', eventsBytes: null });
+    }
+  });
+
   test('sizes not readable yet: unknown, yellow, and says the migration is not applied', () => {
     const c = capacity(snapshot({ sizes: { state: 'missing' } }));
     for (const key of ['fileStorage', 'database'] as const) {
@@ -296,6 +313,59 @@ test.describe('capacity', () => {
   test('links the Supabase usage page for download traffic when the project is known', () => {
     expect(view(snapshot()).health.egressUrl).toBe('https://supabase.com/dashboard/project/abcdefghijklmnop/usage');
     expect(view(snapshot(), { projectRef: null }).health.egressUrl).toBeNull();
+  });
+});
+
+test.describe('events', () => {
+  test('lists all 19 catalog names, arriving only with a positive 7-day count', () => {
+    const v = view(
+      snapshot({
+        eventsSummary: {
+          state: 'ok',
+          byName: [{ name: 'page_view', count7d: 3, lastAt: '2026-12-08T10:00:00Z' }],
+          turnedAway: [],
+          eventsBytes: 1234,
+        },
+      }),
+    );
+    expect(v.events.perName).toHaveLength(19);
+    expect(v.events.perName.map((e) => e.key).sort()).toEqual(
+      [
+        'auth_result', 'click_make_own', 'click_open_demo', 'click_sign_in', 'copy_link', 'cron_run',
+        'photo_added', 'photo_upload', 'pin_result', 'scene_load', 'scene_start', 'server_error',
+        'tree_created', 'tree_deleted', 'tree_restored', 'tree_view', 'wishlist_open', 'wishlist_result',
+        'page_view',
+      ].sort(),
+    );
+    const pageView = v.events.perName.find((e) => e.key === 'page_view')!;
+    expect(pageView).toMatchObject({ count7d: 3, lastAt: '2026-12-08T10:00:00Z', arriving: true });
+    const clickSignIn = v.events.perName.find((e) => e.key === 'click_sign_in')!;
+    expect(clickSignIn).toMatchObject({ count7d: 0, lastAt: null, arriving: false });
+    expect(v.events.eventsBytes).toBe(1234);
+    expect(v.events.turnedAway).toEqual([]);
+  });
+
+  test('passes the turned-away rows through unchanged', () => {
+    const turnedAway = [
+      { day: '2026-12-08', reason: 'server_busy' as const, count: 5 },
+      { day: '2026-12-07', reason: 'too_frequent' as const, count: 2 },
+    ];
+    const v = view(snapshot({ eventsSummary: { state: 'ok', byName: [], turnedAway, eventsBytes: 0 } }));
+    expect(v.events.turnedAway).toEqual(turnedAway);
+  });
+
+  test('the migration not applied yet: every name pending, no bytes, reason given', () => {
+    const v = view(snapshot({ eventsSummary: { state: 'missing' } }));
+    expect(v.events.perName.every((e) => !e.arriving && e.count7d === 0 && e.lastAt === null)).toBe(true);
+    expect(v.events.eventsBytes).toBeNull();
+    expect(v.events.unreadableReason).toBe('迁移未应用');
+    expect(v.events.turnedAway).toEqual([]);
+  });
+
+  test('a failed read: no bytes, read-failure reason', () => {
+    const v = view(snapshot({ eventsSummary: { state: 'error' } }));
+    expect(v.events.eventsBytes).toBeNull();
+    expect(v.events.unreadableReason).toBe('读取失败');
   });
 });
 

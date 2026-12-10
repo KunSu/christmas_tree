@@ -73,6 +73,21 @@ Kept locally at `docs/specs/dashboard-shell.md`, not as a GitHub issue.
 Decision: `/dashboard` (any case, any group) answers a refused request exactly like an unknown address, plain and RSC. The pages themselves live at the internal address `/site-dashboard`, reached only through a rewrite that needs a header the proxy sets for the allowlisted owner. A direct request to the internal address is always a 404 with no data, but two probes can still tell it from an unknown address: an `RSC: 1` request gets `x-nextjs-rewritten-path`, and a percent-encoded spelling (`/site%2Ddashboard`) gets the gate's own 404 with a different `Cache-Control`.
 Why accepted: no data or secret leaks, and the repo is public, so the route's existence is already readable on GitHub. Equalising every 404 on the site would need a site-wide fallback rewrite, a larger blast radius than this leak. Revisit if the repo goes private.
 
+## Events review round 1 (Kun, 2026-12-09, PR 2+3)
+
+### Two guards on Events volume
+- `/api/sync` drops a browser batch that has no valid Visitor ID cookie: it answers 204 and writes nothing.
+- `log_event` caps the whole site at 200 000 Events per America/Los_Angeles day, counted with the per-minute site-wide limit. Past it a batch is turned away as `server_busy`, counted in `events_turned_away`, with `retry_after` the seconds to the next LA midnight, at most 3600. The day's counter is a row of its own in `events_rate`, kept through the 2-minute pruning and pruned after 2 days.
+Why: a flood from anywhere must not fill the free-plan database (500 MB) before anyone looks. The Visitor ID is the browser's own cookie, so a script that sends a new random one each time is not held by the per-visitor limit; what bounds it is the site-wide 5 000 a minute and 200 000 a day. Past the day's cap the rest of that day's Events, real visitors' and the server's alike, are turned away and counted (accepted: worst case ~50 MB a day instead of ~1.8 GB).
+
+### Slug timing beyond one batch (accepted residual)
+A batch looks each slug up once (one `tree_view` and one `pin_result` per slug and result), and `accepted` counts known and unknown slugs the same way. Across batches, the time a lookup takes can still differ between a slug that exists and one that doesn't.
+Why accepted: the site-wide limits bound how many guesses all callers together get, and the Tree page itself already answers whether a slug exists.
+
+### Database-trigger Events outside all limits (accepted residual)
+Events the database writes itself (Tree and photo triggers, through the writes the site already limits) skip the per-minute limits and the daily cap.
+Why accepted: they come only from writes that have limits of their own (3 Trees per Owner, 20 photos per Tree, 1500 photos site-wide), and turning them away would lose the facts the funnel counts.
+
 ## Not on the Dashboard (metrics doc §never)
 
 - Tree slugs / Share links (a slug opens the tree; tree-level detail shows only the first 8 chars of tree_id).

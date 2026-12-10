@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { requireDashboardOwner } from '../../dashboard/gate';
 import { DEFAULT_WINDOW } from '../../dashboard/metrics';
+import HydrateAfterParse from '../../components/HydrateAfterParse';
 import Shell from '../../components/dashboard/Shell';
 import { DASHBOARD_ROOT_ID, THEME_SCRIPT } from '../../components/dashboard/theme';
 import { dashboardView } from './view';
@@ -36,9 +37,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
       className="fixed inset-0 flex h-dvh overflow-hidden bg-db-bg text-db-fg"
     >
       <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-      <Shell statuses={view?.statuses ?? {}} attentionCount={view ? view.attention.length : null}>
-        {children}
-      </Shell>
+      <HydrateAfterParse>
+        <Shell statuses={view?.statuses ?? {}} attentionCount={view ? view.attention.length : null}>
+          {children}
+        </Shell>
+      </HydrateAfterParse>
     </div>
   );
 }
