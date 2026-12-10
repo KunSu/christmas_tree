@@ -48,6 +48,12 @@ select tests.ok('the page view is stored with the tags and without a user id',
 
 -- Test-only helpers: a context, a batch of n Events, the props of the one
 -- stored Event, and a clean slate between sections.
+-- The live project keeps recording while this runs, and what it commits after
+-- a clean slate is seen here too (the automated tests' Owners' Tree Events
+-- included, which are tagged is_test). The checks read `tests.events`: the
+-- Events tagged is_test, as every context here is, that are not the
+-- database's own, which log_event never writes.
+create view tests.events as select * from christmas_tree.events where is_test and source <> 'db';
 create function tests.ctx(source text, visitor uuid default '11111111-0000-4000-a000-000000000001',
                           usr uuid default 'aaaaaaaa-0000-4000-a000-00000000000a')
 returns jsonb language sql as $$
@@ -60,7 +66,7 @@ returns jsonb language sql as $$
 $$;
 create function tests.props_of(event_name text)
 returns jsonb language sql security definer set search_path = '' as $$
-  select props from christmas_tree.events where name = event_name
+  select props from tests.events where name = event_name
 $$;
 create function tests.clean()
 returns void language sql security definer set search_path = '' as $$
@@ -75,7 +81,7 @@ select tests.ok('an unknown name and a non-string name are dropped, the known on
   christmas_tree.log_event('[{"name":"nope"},{"name":5},{},"x",{"name":"wishlist_open"}]', tests.ctx('browser'))
   = '{"ok": true, "accepted": 1}');
 :as_admin
-select tests.ok('only the known Event is stored', (select array_agg(name) from christmas_tree.events) = array['wishlist_open']);
+select tests.ok('only the known Event is stored', (select array_agg(name) from tests.events) = array['wishlist_open']);
 
 -- Unknown property keys and values that do not match are dropped, the Event is kept.
 select tests.clean();
@@ -132,13 +138,13 @@ select christmas_tree.log_event($$[
 ]$$, tests.ctx('server', null, null));
 :as_admin
 select tests.ok('ms keeps only whole numbers from 0 to 600000',
-  (select array_agg(props order by id) from christmas_tree.events where name = 'scene_load')
+  (select array_agg(props order by id) from tests.events where name = 'scene_load')
   = array['{}', '{}', '{}', '{}', '{"ms":0}', '{"ms":600000}']::jsonb[]);
 select tests.ok('error_code must be 1 to 40 of the allowed characters',
-  (select array_agg(props order by id) from christmas_tree.events where name = 'photo_upload')
+  (select array_agg(props order by id) from tests.events where name = 'photo_upload')
   = array['{}', '{}', '{"error_code":"PGRST:116.a-b_c"}', '{}']::jsonb[]);
 select tests.ok('server_error keeps a route template and a well-formed error type',
-  (select array_agg(props order by id) from christmas_tree.events where name = 'server_error')
+  (select array_agg(props order by id) from tests.events where name = 'server_error')
   = array['{"route":"/t/[slug]"}', '{"route":"/auth/callback","error_type":"Error_2"}']::jsonb[]);
 select tests.ok('cron_run drops a fraction and a string boolean, keeps zero',
   tests.props_of('cron_run') = '{"purge_failed":0}');
@@ -163,7 +169,7 @@ select tests.throws('a source other than browser or server is refused',
 select tests.throws('a missing source is refused',
   $$select christmas_tree.log_event('[{"name":"page_view"}]', '{}')$$, '^invalid_source$');
 :as_admin
-select tests.ok('none of the refused names was stored', (select count(*) from christmas_tree.events) = 0);
+select tests.ok('none of the refused names was stored', (select count(*) from tests.events) = 0);
 
 -- user_id is kept only on the Owner's own Events; visitor_id is dropped where a Tree is concerned.
 select tests.clean();
@@ -181,29 +187,29 @@ select christmas_tree.log_event($$[
 select christmas_tree.log_event('[{"name":"server_error","props":{"route":"/"}},{"name":"cron_run"}]', tests.ctx('server'));
 :as_admin
 select tests.ok('page_view keeps user_id only on the owner and trees pages',
-  (select array_agg(props->>'page' order by id) from christmas_tree.events where name = 'page_view' and user_id = :user_a)
+  (select array_agg(props->>'page' order by id) from tests.events where name = 'page_view' and user_id = :user_a)
   = array['owner', 'trees']
-  and (select count(*) from christmas_tree.events where name = 'page_view' and user_id is null) = 3);
+  and (select count(*) from tests.events where name = 'page_view' and user_id is null) = 3);
 select tests.ok('click_sign_in and wishlist_result carry no user_id',
-  (select bool_and(user_id is null) from christmas_tree.events where name in ('click_sign_in', 'wishlist_result')));
-select tests.ok('photo_upload keeps user_id', (select user_id from christmas_tree.events where name = 'photo_upload') = :user_a);
+  (select bool_and(user_id is null) from tests.events where name in ('click_sign_in', 'wishlist_result')));
+select tests.ok('photo_upload keeps user_id', (select user_id from tests.events where name = 'photo_upload') = :user_a);
 select tests.ok('copy_link keeps user_id and a uuid tree_id, drops a malformed one',
-  (select array_agg(tree_id::text order by id) from christmas_tree.events where name = 'copy_link' and user_id = :user_a)
+  (select array_agg(tree_id::text order by id) from tests.events where name = 'copy_link' and user_id = :user_a)
   = array['33333333-0000-4000-a000-000000000003', null]);
 select tests.ok('scene Events of the tree page have no visitor_id',
-  (select bool_and(visitor_id is null) from christmas_tree.events where name like 'scene_%' and props->>'page' = 'tree')
-  and (select count(*) from christmas_tree.events where name like 'scene_%' and props->>'page' = 'tree') = 2);
+  (select bool_and(visitor_id is null) from tests.events where name like 'scene_%' and props->>'page' = 'tree')
+  and (select count(*) from tests.events where name like 'scene_%' and props->>'page' = 'tree') = 2);
 select tests.ok('scene Events of other pages keep the visitor_id',
-  (select visitor_id from christmas_tree.events where name = 'scene_start' and props->>'page' = 'demo') = :vid);
+  (select visitor_id from tests.events where name = 'scene_start' and props->>'page' = 'demo') = :vid);
 select tests.ok('a tree page view has no visitor_id (it could be lined up with that Tree''s tree_view)',
   (select visitor_id is null and props = '{"page":"tree","signed_in":false}'
-     from christmas_tree.events where name = 'page_view' and props->>'page' = 'tree'));
+     from tests.events where name = 'page_view' and props->>'page' = 'tree'));
 select tests.ok('other browser Events keep the visitor_id',
   (select bool_and(visitor_id = :vid) from christmas_tree.events
     where name in ('page_view', 'click_sign_in', 'copy_link') and props->>'page' is distinct from 'tree')
-  and (select count(*) from christmas_tree.events where visitor_id = :vid) = 10);
+  and (select count(*) from tests.events where visitor_id = :vid) = 10);
 select tests.ok('server_error and cron_run carry neither visitor_id nor user_id',
-  (select count(*) from christmas_tree.events where name in ('server_error', 'cron_run') and visitor_id is null and user_id is null) = 2);
+  (select count(*) from tests.events where name in ('server_error', 'cron_run') and visitor_id is null and user_id is null) = 2);
 
 -- Context values that do not fit are dropped, the Event kept.
 select tests.clean();
@@ -224,7 +230,7 @@ select tests.ok('a tree_view and pin_result without a slug or with a long one an
   christmas_tree.log_event(jsonb_build_array('{"name":"tree_view"}'::jsonb, '{"name":"pin_result","props":{"result":"wrong"}}'::jsonb,
     jsonb_build_object('name', 'tree_view', 'slug', repeat('s', 500))), tests.ctx('browser')) = '{"ok": true, "accepted": 3}');
 :as_admin
-select tests.ok('no Tree Event is stored in 01', (select count(*) from christmas_tree.events) = 0);
+select tests.ok('no Tree Event is stored in 01', (select count(*) from tests.events) = 0);
 
 -- The extension point's contract: once it knows the slug (ticket 05), the Tree
 -- Event is stored with its fields, no visitor or user, the hour, and no slug.
@@ -241,15 +247,15 @@ select tests.ok('a known and an unknown slug get the same answer',
 select christmas_tree.log_event('[{"name":"pin_result","slug":"known-slug","props":{"result":"ok"}}]', tests.ctx('browser'));
 :as_admin
 select tests.ok('only the known slug''s Events are stored, with the extension''s fields',
-  (select count(*) from christmas_tree.events) = 2
+  (select count(*) from tests.events) = 2
   and (select bool_and(tree_id = '44444444-0000-4000-a000-000000000004' and tree_visitor = 'stand-in-' || :vid and by_owner)
-         from christmas_tree.events));
+         from tests.events));
 select tests.ok('Tree Events carry neither visitor_id nor user_id',
-  (select bool_and(visitor_id is null and user_id is null) from christmas_tree.events));
+  (select bool_and(visitor_id is null and user_id is null) from tests.events));
 select tests.ok('Tree Events have the time cut to the hour',
-  (select bool_and(ts = date_trunc('hour', now())) from christmas_tree.events));
+  (select bool_and(ts = date_trunc('hour', now())) from tests.events));
 select tests.ok('the slug is stored nowhere',
-  not exists (select 1 from christmas_tree.events e where to_jsonb(e)::text like '%known-slug%'));
+  not exists (select 1 from tests.events e where to_jsonb(e)::text like '%known-slug%'));
 select tests.ok('pin_result keeps its result', tests.props_of('pin_result') = '{"result":"ok"}');
 
 -- Site-wide limit: 5 000 Events a minute, every source, the whole batch in or out.
@@ -266,7 +272,7 @@ select tests.ok('a batch that reaches exactly 5 000 goes in',
 select tests.ok('server Events count towards the site-wide limit',
   christmas_tree.log_event('[{"name":"cron_run"}]', tests.ctx('server', null, null))->>'reason' = 'server_busy');
 :as_admin
-select tests.ok('only the batch that fitted was stored', (select count(*) from christmas_tree.events) = 10);
+select tests.ok('only the batch that fitted was stored', (select count(*) from tests.events) = 10);
 select tests.ok('the turned-away Events are counted for today in Los Angeles',
   (select count from christmas_tree.events_turned_away
     where day = (now() at time zone 'America/Los_Angeles')::date and reason = 'server_busy') = 23);
@@ -394,16 +400,16 @@ select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"ok"}}
 select christmas_tree.log_event('[{"name":"auth_result","props":{"result":"failed"}}]', tests.ctx('server', :v_click, null));
 :as_admin
 select tests.ok('is_new_user: account created after the visitor''s first sign-in click',
-  (select array_agg(props order by id) from christmas_tree.events where name = 'auth_result')
+  (select array_agg(props order by id) from tests.events where name = 'auth_result')
   = array['{"result":"ok","is_new_user":true}',
           '{"result":"ok","is_new_user":false}',
           '{"result":"ok","is_new_user":false}',
           '{"result":"ok","is_new_user":false}',
           '{"result":"ok","is_new_user":true}',
           '{"result":"failed","is_new_user":false}']::jsonb[],
-  (select array_agg(props order by id) from christmas_tree.events where name = 'auth_result')::text);
+  (select array_agg(props order by id) from tests.events where name = 'auth_result')::text);
 select tests.ok('auth_result keeps visitor_id and user_id',
-  (select visitor_id = :v_click and user_id = :u_new from christmas_tree.events where name = 'auth_result' order by id limit 1));
+  (select visitor_id = :v_click and user_id = :u_new from tests.events where name = 'auth_result' order by id limit 1));
 select tests.ok('the after-sign-in extension point runs once per stored ok sign-in, with its context',
   (select count(*) from tests.sign_ins) = 5
   and (select count(*) from tests.sign_ins where visitor_id = :v_click and user_id = :u_new and is_internal = false) = 1);
