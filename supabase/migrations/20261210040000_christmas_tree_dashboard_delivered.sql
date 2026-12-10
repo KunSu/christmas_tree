@@ -88,9 +88,10 @@ begin
     having min(c.ts) + interval '48 hours' <= v_now
   ),
   waiting as (
-    select c.tree_id, exists (select 1 from delivered d where d.tree_id = c.tree_id) as seen
+    select c.tree_id, d.tree_id is not null as seen
       from copied c
       join christmas_tree.trees t on t.id = c.tree_id and t.deleted_at is null
+      left join delivered d on d.tree_id = c.tree_id
   ),
   windows as (select * from christmas_tree._dashboard_windows(p_today, v_start))
   select jsonb_build_object(

@@ -68,6 +68,8 @@ begin
              array['page_view', 'click_make_own', 'click_sign_in', 'auth_result', 'tree_created', 'photo_added', 'copy_link'],
              '-infinity'::date) e
      where e.day <= p_today
+       -- Of the page views, only the landing page's are ever used: keep the rest out of the scan's result.
+       and (e.name <> 'page_view' or e.props ->> 'page' = 'landing')
   ),
   delivered as materialized (
     select d.tree_id, d.delivered_at from christmas_tree._dashboard_delivered_trees(p_internal_ids, p_today) d
