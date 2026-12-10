@@ -6,4 +6,5 @@
 \ir ../migrations/20261210010000_christmas_tree_dashboard_landing.sql
 \ir ../migrations/20261210020000_christmas_tree_dashboard_demo.sql
 \ir ../migrations/20261210030000_christmas_tree_dashboard_health.sql
+\ir ../migrations/20261210040000_christmas_tree_dashboard_delivered.sql
 \ir ../migrations/20261210050000_christmas_tree_dashboard_growth_more.sql
