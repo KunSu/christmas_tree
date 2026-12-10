@@ -116,9 +116,26 @@ export interface LandingResult {
   visitors_daily: SeriesDay[];
 }
 
+/** `christmas_tree.dashboard_demo(p_today, p_internal_ids)`. */
+export interface DemoResult {
+  /** First recorded LA day, YYYY-MM-DD. */
+  recording_start: string;
+  /** Demo tree page visitors: from_landing had a view through the landing page's link in the window, other the rest. */
+  visitors: Windowed<{ from_landing: number; other: number; all: number }>;
+  /** "Make your own tree": only demo is the Demo tree's; the not-found and deleted pages are counted apart. */
+  make_own_clicks: Windowed<{ demo: PeopleAndClicks; not_found: PeopleAndClicks; deleted: PeopleAndClicks }>;
+  /** Demo tree visitors who clicked it there, of all Demo tree visitors. */
+  make_own_rate: Windowed<{ clicked: number; visitors: number }>;
+  /** Signed-out landing visitors who opened the Demo tree, of all signed-out landing visitors. */
+  landing_to_demo_rate: Windowed<{ clicked: number; visitors: number }>;
+  /** Demo tree visitors per day. */
+  visitors_daily: SeriesDay[];
+}
+
 /** Every reading function's result, by Dashboard group. A new function adds its key here. */
 export interface ReadingResults {
   landing: LandingResult;
+  demo: DemoResult;
 }
 
 export type ReadingKey = keyof ReadingResults;
@@ -272,6 +289,26 @@ export interface LandingView {
   visitorsDaily: SeriesDay[];
 }
 
+/** A click-through rate: rate = clicked / visitors, null when nobody visited. */
+export interface RateOf {
+  clicked: number;
+  visitors: number;
+  rate: number | null;
+}
+
+export interface DemoView {
+  /** 'launch' (上线以来) starts here for these numbers. */
+  recordingStart: string;
+  visitors: { fromLanding: number; other: number; all: number };
+  makeOwnClicks: { demo: PeopleAndClicks; notFound: PeopleAndClicks; deleted: PeopleAndClicks };
+  /** Over all Demo tree visitors. */
+  makeOwnRate: RateOf;
+  /** Over signed-out landing visitors. */
+  landingToDemoRate: RateOf;
+  /** Demo tree visitors, the 365 LA days ending today, oldest first. Not affected by the window. */
+  visitorsDaily: SeriesDay[];
+}
+
 export interface DashboardView {
   window: WindowKey;
   /** ISO timestamp of `now`. */
@@ -333,4 +370,7 @@ export interface DashboardView {
 
   /** 首页, from `dashboard_landing()`. */
   landing: Readable<LandingView>;
+
+  /** 示例树, from `dashboard_demo()`. */
+  demo: Readable<DemoView>;
 }

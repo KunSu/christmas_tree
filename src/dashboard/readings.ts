@@ -12,11 +12,12 @@
  * Pure: no data, no secret. Server code and tests import it.
  */
 
-import type { LandingResult, ReadingKey, ReadingResults, WindowKey } from './types';
+import type { DemoResult, LandingResult, ReadingKey, ReadingResults, WindowKey } from './types';
 
 /** The database function behind each group (schema christmas_tree). */
 export const READING_FUNCTIONS: { readonly [K in ReadingKey]: string } = {
   landing: 'dashboard_landing',
+  demo: 'dashboard_demo',
 };
 
 export const READING_KEYS = Object.keys(READING_FUNCTIONS) as ReadingKey[];
@@ -84,7 +85,21 @@ const isLanding = shape<LandingResult>({
   visitors_daily: isSeries,
 });
 
+const isClickRate = shape<{ clicked: number; visitors: number }>({ clicked: isCount, visitors: isCount });
+
+const isDemo = shape<DemoResult>({
+  recording_start: isDay,
+  visitors: windowed(shape<DemoResult['visitors']['today']>({ from_landing: isCount, other: isCount, all: isCount })),
+  make_own_clicks: windowed(
+    shape<DemoResult['make_own_clicks']['today']>({ demo: isPeopleAndClicks, not_found: isPeopleAndClicks, deleted: isPeopleAndClicks }),
+  ),
+  make_own_rate: windowed(isClickRate),
+  landing_to_demo_rate: windowed(isClickRate),
+  visitors_daily: isSeries,
+});
+
 /** A document of the wrong shape is a failed read, never a partial one. */
 export const READING_CHECKS: { readonly [K in ReadingKey]: (doc: unknown) => doc is ReadingResults[K] } = {
   landing: (doc): doc is LandingResult => isLanding(doc),
+  demo: (doc): doc is DemoResult => isDemo(doc),
 };

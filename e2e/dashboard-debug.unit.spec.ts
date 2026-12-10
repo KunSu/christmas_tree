@@ -112,3 +112,41 @@ test('the landing sample reads like the database would answer it', async () => {
   expect(busiest.day.slice(5, 7)).toBe('12');
   expect(landing.visitors_daily.filter((d) => d.count === 0).length).toBeGreaterThanOrEqual(3);
 });
+
+test('the Demo tree sample reads like the database would answer it, on the landing sample’s visitors', async () => {
+  const day = '2026-12-10';
+  const { readings } = await debugSnapshotFor(day);
+  if (readings.demo.state !== 'ok' || readings.landing.state !== 'ok') throw new Error('no Demo tree or landing reading');
+  const demo = readings.demo.result;
+  const landing = readings.landing.result;
+  // Every screen agrees on when recording started.
+  expect(demo.recording_start).toBe(landing.recording_start);
+  expect(demo.visitors_daily).toHaveLength(365);
+  expect(demo.visitors_daily[0].day).toBe(demo.recording_start);
+  expect(demo.visitors_daily.at(-1)?.day).toBe(day);
+  expect(demo.visitors['7d'].all).toBeGreaterThan(20);
+  for (const w of ['today', '7d', 'launch'] as const) {
+    const { from_landing, other, all } = demo.visitors[w];
+    expect(from_landing + other, w).toBe(all);
+    const rate = demo.make_own_rate[w];
+    expect(rate.visitors, w).toBe(all);
+    expect(rate.clicked, w).toBeLessThanOrEqual(Math.min(rate.visitors, demo.make_own_clicks[w].demo.people));
+    const { demo: onDemo } = demo.make_own_clicks[w];
+    expect(onDemo.people, w).toBeLessThanOrEqual(onDemo.clicks);
+    // The landing-to-Demo rate's whole is the landing screen's signed-out visitors.
+    const toDemo = demo.landing_to_demo_rate[w];
+    expect(toDemo.visitors, w).toBe(landing.visitors[w].signed_out);
+    expect(toDemo.clicked, w).toBeLessThanOrEqual(toDemo.visitors);
+  }
+  const { demo: onDemo, not_found, deleted } = demo.make_own_clicks.launch;
+  expect(not_found.clicks).toBeGreaterThan(0);
+  expect(deleted.clicks).toBeGreaterThan(0);
+  expect(not_found.people + deleted.people).toBeLessThan(onDemo.people);
+  expect(demo.landing_to_demo_rate['7d'].clicked).toBeGreaterThan(0);
+  expect(demo.visitors['7d'].from_landing).toBeGreaterThan(0);
+  expect(demo.visitors['7d'].other).toBeGreaterThan(0);
+  // A busy December a year ago, and a few days with no one at all.
+  const busiest = demo.visitors_daily.reduce((a, b) => ((b.count ?? 0) > (a.count ?? 0) ? b : a));
+  expect(busiest.day.slice(5, 7)).toBe('12');
+  expect(demo.visitors_daily.filter((d) => d.count === 0).length).toBeGreaterThanOrEqual(3);
+});

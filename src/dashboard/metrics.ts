@@ -8,6 +8,8 @@ import type {
   DashboardSnapshot,
   DashboardView,
   DayCount,
+  DemoResult,
+  DemoView,
   EventsView,
   FunnelCohort,
   LandingResult,
@@ -388,6 +390,20 @@ function landingOf(result: LandingResult, window: WindowKey): LandingView {
   };
 }
 
+function demoOf(result: DemoResult, window: WindowKey): DemoView {
+  const visitors = result.visitors[window];
+  const clicks = result.make_own_clicks[window];
+  const rate = ({ clicked, visitors }: { clicked: number; visitors: number }) => ({ clicked, visitors, rate: rateOf(clicked, visitors) });
+  return {
+    recordingStart: result.recording_start,
+    visitors: { fromLanding: visitors.from_landing, other: visitors.other, all: visitors.all },
+    makeOwnClicks: { demo: clicks.demo, notFound: clicks.not_found, deleted: clicks.deleted },
+    makeOwnRate: rate(result.make_own_rate[window]),
+    landingToDemoRate: rate(result.landing_to_demo_rate[window]),
+    visitorsDaily: result.visitors_daily,
+  };
+}
+
 // ---------------------------------------------------------------- view
 
 const STATUS_RANK: Record<Status, number> = { none: 0, warn: 1, alert: 2 };
@@ -449,5 +465,6 @@ export function computeView(
     funnel: funnelOf(counted, today, inWindow),
     events: eventsOf(snapshot),
     landing: readableOf(snapshot.readings.landing, (r) => landingOf(r, window)),
+    demo: readableOf(snapshot.readings.demo, (r) => demoOf(r, window)),
   };
 }

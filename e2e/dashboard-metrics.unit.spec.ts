@@ -1,6 +1,16 @@
 import { expect, test } from '@playwright/test';
 import { computeView, parseWindow } from '../src/dashboard/metrics';
-import type { DashboardSnapshot, LandingResult, PhotoRow, TreeRow, UserRow, WindowKey, WishlistRow } from '../src/dashboard/types';
+import type {
+  DashboardSnapshot,
+  DemoResult,
+  LandingResult,
+  PhotoRow,
+  Readings,
+  TreeRow,
+  UserRow,
+  WindowKey,
+  WishlistRow,
+} from '../src/dashboard/types';
 
 /**
  * The Dashboard's numbers, from in-memory snapshots. Expected values are
@@ -15,7 +25,9 @@ const KUN = '11111111-2222-4333-8444-555555555555';
 /** 2026-12-08 12:00 in Los Angeles (PST, UTC−8). */
 const NOON_DEC_8 = new Date('2026-12-08T20:00:00Z');
 
-function snapshot(parts: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
+/** A snapshot; any reading function not given is missing. */
+function snapshot(parts: Omit<Partial<DashboardSnapshot>, 'readings'> & { readings?: Partial<Readings> } = {}): DashboardSnapshot {
+  const { readings, ...rest } = parts;
   return {
     wishlist: [],
     users: [],
@@ -24,8 +36,8 @@ function snapshot(parts: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
     sitePhotoCount: 0,
     sizes: { state: 'ok', dbBytes: 0, storageBytes: 0 },
     eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 0 },
-    readings: { landing: { state: 'missing' } },
-    ...parts,
+    readings: { landing: { state: 'missing' }, demo: { state: 'missing' }, ...readings },
+    ...rest,
   };
 }
 
@@ -651,5 +663,65 @@ test.describe('首页, from its reading function', () => {
   test('a missing or failed function is unreadable, with the reason, never zero', () => {
     expect(view(snapshot({ readings: { landing: { state: 'missing' } } })).landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
     expect(view(snapshot({ readings: { landing: { state: 'error' } } })).landing).toEqual({ state: 'unreadable', reason: '读取失败' });
+  });
+});
+
+test.describe('示例树, from its reading function', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 9 + i)).toISOString().slice(0, 10));
+  const demo: DemoResult = {
+    recording_start: '2026-12-06',
+    visitors: {
+      today: { from_landing: 3, other: 5, all: 8 },
+      '7d': { from_landing: 12, other: 28, all: 40 },
+      launch: { from_landing: 12, other: 28, all: 40 },
+    },
+    make_own_clicks: {
+      today: { demo: { people: 2, clicks: 3 }, not_found: { people: 1, clicks: 1 }, deleted: { people: 0, clicks: 0 } },
+      '7d': { demo: { people: 10, clicks: 14 }, not_found: { people: 2, clicks: 2 }, deleted: { people: 1, clicks: 1 } },
+      launch: { demo: { people: 10, clicks: 14 }, not_found: { people: 2, clicks: 2 }, deleted: { people: 1, clicks: 1 } },
+    },
+    make_own_rate: {
+      today: { clicked: 2, visitors: 8 },
+      '7d': { clicked: 10, visitors: 40 },
+      launch: { clicked: 10, visitors: 40 },
+    },
+    landing_to_demo_rate: {
+      today: { clicked: 0, visitors: 0 },
+      '7d': { clicked: 9, visitors: 60 },
+      launch: { clicked: 9, visitors: 60 },
+    },
+    visitors_daily: days.map((day) => ({ day, count: day < '2026-12-06' ? null : 5 })),
+  };
+  const withDemo = snapshot({ readings: { demo: { state: 'ok', result: demo } } });
+
+  test('shows the window\'s visitors, clicks and both click-through rates', () => {
+    expect(view(withDemo, { window: 'today' }).demo).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-06',
+      visitors: { fromLanding: 3, other: 5, all: 8 },
+      makeOwnClicks: { demo: { people: 2, clicks: 3 }, notFound: { people: 1, clicks: 1 }, deleted: { people: 0, clicks: 0 } },
+      makeOwnRate: { clicked: 2, visitors: 8, rate: 0.25 },
+      // Nobody on the landing page: no number, not 0%.
+      landingToDemoRate: { clicked: 0, visitors: 0, rate: null },
+    });
+    expect(view(withDemo, { window: '7d' }).demo).toMatchObject({
+      makeOwnRate: { clicked: 10, visitors: 40, rate: 0.25 },
+      landingToDemoRate: { clicked: 9, visitors: 60, rate: 0.15 },
+    });
+  });
+
+  test('the trend is the whole series whatever the window, not-recorded days kept as null', () => {
+    const shown = view(withDemo, { window: 'today' }).demo;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.visitorsDaily).toHaveLength(365);
+    expect(shown.visitorsDaily[0]).toEqual({ day: '2025-12-09', count: null });
+    expect(shown.visitorsDaily.at(-1)).toEqual({ day: '2026-12-08', count: 5 });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero, and only its own group', () => {
+    expect(view(snapshot({ readings: { demo: { state: 'missing' } } })).demo).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    const failed = view(snapshot({ readings: { demo: { state: 'error' } } }));
+    expect(failed.demo).toEqual({ state: 'unreadable', reason: '读取失败' });
+    expect(failed.landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
   });
 });

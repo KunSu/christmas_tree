@@ -3,6 +3,7 @@ import { EVENTS, type EventKey } from './catalog';
 import { addDays, laDay } from './metrics';
 import type {
   DashboardSnapshot,
+  DemoResult,
   EventsSummaryReading,
   LandingResult,
   PeopleAndClicks,
@@ -288,17 +289,22 @@ function seriesOf(today: string, countOnDay: (day: string) => number): SeriesDay
 const distinct = <R extends { visitor: number }>(rows: readonly R[], keep: (r: R) => boolean) =>
   new Set(rows.filter(keep).map((r) => r.visitor)).size;
 
+interface LandingRows {
+  views: { day: string; visitor: number; signedIn: boolean }[];
+  clicks: { day: string; visitor: number; placement: 'hero' | 'footer' }[];
+}
+
 /**
  * 首页: a sample year of landing views and sign-in clicks, as Events would
- * have them (a visitor is a number), counted the way `dashboard_landing()`
- * counts. Some people come back on later days; signed-in people see no
- * sign-in button, so only signed-out ones click. Today has only its first
- * hour.
+ * have them (a visitor is a number). Some people come back on later days;
+ * signed-in people see no sign-in button, so only signed-out ones click.
+ * Today has only its first hour. Other groups read these rows (the same
+ * people go on to the Demo tree) but draw nothing from this stream.
  */
-function landingOf(today: string): LandingResult {
+function landingRowsOf(today: string): LandingRows {
   const rng = streamFor(today, 'landing');
-  const views: { day: string; visitor: number; signedIn: boolean }[] = [];
-  const clicks: { day: string; visitor: number; placement: 'hero' | 'footer' }[] = [];
+  const views: LandingRows['views'] = [];
+  const clicks: LandingRows['clicks'] = [];
   let next = 1;
   let recent: number[] = [];
   for (const day of yearOf(today)) {
@@ -319,7 +325,11 @@ function landingOf(today: string): LandingResult {
     for (let k = Math.round(countOn(rng, day, 3) * share); k > 0; k--) views.push({ day, visitor: -int(rng, 1, 400), signedIn: true });
     recent = [...recent.slice(-600), ...newcomers];
   }
+  return { views, clicks };
+}
 
+/** 首页, counted from its rows the way `dashboard_landing()` counts. */
+function landingOf(today: string, { views, clicks }: LandingRows): LandingResult {
   const signedOutByDay = new Map<string, Set<number>>();
   for (const v of views) if (!v.signedIn) signedOutByDay.set(v.day, (signedOutByDay.get(v.day) ?? new Set()).add(v.visitor));
   const signedOutOn = (inWindow: (day: string) => boolean) =>
@@ -348,13 +358,97 @@ function landingOf(today: string): LandingResult {
   };
 }
 
+type MakeOwnPage = 'demo' | 'not_found' | 'deleted';
+
+/**
+ * 示例树: a sample year of Demo tree views and clicks, counted the way
+ * `dashboard_demo()` counts. Some of the landing sample's people open the
+ * Demo tree from it (signed in or not), others arrive directly; some of
+ * either click "Make your own tree", and a few click the same button on a
+ * not-found or deleted page. A day with no one on the landing page has no
+ * one here either. Draws only from its own stream.
+ */
+function demoOf(today: string, landing: LandingRows): DemoResult {
+  const rng = streamFor(today, 'demo');
+  const views: { day: string; visitor: number; fromLanding: boolean }[] = [];
+  const openDemo: { day: string; visitor: number; signedIn: boolean }[] = [];
+  const makeOwn: { day: string; visitor: number; page: MakeOwnPage }[] = [];
+  // Landing visitors are 1, 2, …; signed-in ones negative. Direct visitors start well above them.
+  let next = 1_000_000;
+
+  const landingByDay = new Map<string, { visitor: number; signedIn: boolean }[]>();
+  for (const v of landing.views) {
+    const onDay = landingByDay.get(v.day) ?? [];
+    if (!onDay.some((o) => o.visitor === v.visitor)) onDay.push({ visitor: v.visitor, signedIn: v.signedIn });
+    landingByDay.set(v.day, onDay);
+  }
+
+  for (const day of yearOf(today)) {
+    const onLanding = landingByDay.get(day);
+    if (!onLanding) continue;
+    const share = day === today ? 1 / 24 : 1;
+    const arrivals: number[] = [];
+    for (const { visitor, signedIn } of onLanding) {
+      if (rng() >= (signedIn ? 0.05 : 0.14)) continue;
+      openDemo.push({ day, visitor, signedIn });
+      // A few leave before the page is up: a click, no Demo tree view.
+      if (rng() < 0.06) continue;
+      for (let k = int(rng, 1, 2); k > 0; k--) views.push({ day, visitor, fromLanding: true });
+      arrivals.push(visitor);
+    }
+    for (let k = Math.round(countOn(rng, day, 5) * share); k > 0; k--) {
+      const visitor = next++;
+      views.push({ day, visitor, fromLanding: false });
+      arrivals.push(visitor);
+    }
+    for (const visitor of arrivals) {
+      if (rng() >= 0.16) continue;
+      for (let k = rng() < 0.25 ? 2 : 1; k > 0; k--) makeOwn.push({ day, visitor, page: 'demo' });
+    }
+    if (rng() < 0.12 * share) makeOwn.push({ day, visitor: next++, page: 'not_found' });
+    if (rng() < 0.05 * share) makeOwn.push({ day, visitor: next++, page: 'deleted' });
+  }
+
+  const visitorsOn = (inWindow: (day: string) => boolean) => new Set(views.filter((v) => inWindow(v.day)).map((v) => v.visitor));
+  const clicksOn = (inWindow: (day: string) => boolean, page: MakeOwnPage): PeopleAndClicks => {
+    const rows = makeOwn.filter((c) => c.page === page && inWindow(c.day));
+    return { people: distinct(rows, () => true), clicks: rows.length };
+  };
+  const byDay = new Map<string, Set<number>>();
+  for (const v of views) byDay.set(v.day, (byDay.get(v.day) ?? new Set()).add(v.visitor));
+
+  return {
+    recording_start: debugRecordingStart(today),
+    visitors: perWindow(today, (inWindow) => {
+      const all = visitorsOn(inWindow);
+      const fromLanding = new Set(views.filter((v) => v.fromLanding && inWindow(v.day)).map((v) => v.visitor));
+      return { from_landing: fromLanding.size, other: all.size - fromLanding.size, all: all.size };
+    }),
+    make_own_clicks: perWindow(today, (inWindow) => ({
+      demo: clicksOn(inWindow, 'demo'),
+      not_found: clicksOn(inWindow, 'not_found'),
+      deleted: clicksOn(inWindow, 'deleted'),
+    })),
+    make_own_rate: perWindow(today, (inWindow) => {
+      const visitors = visitorsOn(inWindow);
+      return { clicked: distinct(makeOwn, (c) => c.page === 'demo' && inWindow(c.day) && visitors.has(c.visitor)), visitors: visitors.size };
+    }),
+    landing_to_demo_rate: perWindow(today, (inWindow) => {
+      const visitors = new Set(landing.views.filter((v) => !v.signedIn && inWindow(v.day)).map((v) => v.visitor));
+      return { clicked: distinct(openDemo, (c) => !c.signedIn && inWindow(c.day) && visitors.has(c.visitor)), visitors: visitors.size };
+    }),
+    visitors_daily: seriesOf(today, (day) => byDay.get(day)?.size ?? 0),
+  };
+}
+
 /**
  * Every reading function's result for one LA day, as the database would
  * answer it: what Debug mode shows, and what the test-only fetch hook answers
  * the real reading path with (e2e/fixtures/dashboard.ts).
  */
 export function debugReadings(today: string): ReadingResults {
-  return { landing: landingOf(today) };
+  const landing = landingRowsOf(today);
+  return { landing: landingOf(today, landing), demo: demoOf(today, landing) };
 }
 
 // ---------------------------------------------------------------- the snapshot
