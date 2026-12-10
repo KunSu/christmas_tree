@@ -45,12 +45,12 @@ const LA_DAY = new Intl.DateTimeFormat('en-CA', {
 });
 
 /** The Los Angeles calendar day of an instant, YYYY-MM-DD (DST handled by Intl). */
-function laDay(at: Date | string): string {
+export function laDay(at: Date | string): string {
   return LA_DAY.format(typeof at === 'string' ? new Date(at) : at);
 }
 
 /** Calendar arithmetic on YYYY-MM-DD, independent of any time zone. */
-function addDays(day: string, n: number): string {
+export function addDays(day: string, n: number): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);

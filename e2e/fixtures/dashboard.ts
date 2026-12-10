@@ -279,6 +279,36 @@ export function isDashboardRead(url: URL, method: string | undefined): boolean {
   return false;
 }
 
+// ------------------------------------------------- the unreachable database
+
+/**
+ * A browser carrying this cookie (a random probe id) has no database: every
+ * Dashboard read made while serving one of its requests is refused, and
+ * counted under its id, so a test can show that a page reads nothing at all
+ * (e2e/support/dashboard.ts `unreachableDatabase`, read through
+ * src/app/api/e2e/dashboard-probe/route.e2e.ts).
+ */
+export const DASHBOARD_PROBE_COOKIE = 'e2e-dashboard-probe';
+
+const PROBE_KEY = Symbol.for('christmas-tree.dashfixture-probe');
+
+/** Refused reads per probe id, for the whole server. */
+export function probeReads(): Map<string, number> {
+  const g = globalThis as typeof globalThis & { [PROBE_KEY]?: Map<string, number> };
+  g[PROBE_KEY] ??= new Map();
+  return g[PROBE_KEY];
+}
+
+/** The probe cookie of the request being served, or null (outside a request, such as in unit tests). */
+async function probeOfCurrentRequest(): Promise<string | null> {
+  try {
+    const { cookies } = await import('next/headers');
+    return (await cookies()).get(DASHBOARD_PROBE_COOKIE)?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const requestUrl = (input: RequestInfo | URL) =>
   new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 
@@ -290,6 +320,12 @@ const requestUrl = (input: RequestInfo | URL) =>
 export async function dashboardFixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = requestUrl(input);
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+  const probe = await probeOfCurrentRequest();
+  if (probe) {
+    const reads = probeReads();
+    reads.set(probe, (reads.get(probe) ?? 0) + 1);
+    throw new Error('fixture: the database is unreachable for this probe');
+  }
   const answer = answerDashboardRequest(url, { method });
   if (!answer) throw new Error(`fixture: Dashboard request not answered (${method} ${url.pathname}); refusing to send it`);
   return answer;

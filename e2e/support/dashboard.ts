@@ -2,6 +2,8 @@ import { loadEnvConfig } from '@next/env';
 import type { BrowserContext } from '@playwright/test';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
+import type { DashboardSnapshot } from '../../src/dashboard/types';
+import { DASHBOARD_PROBE_COOKIE } from '../fixtures/dashboard';
 import { NEW_BASE_URL } from './urls';
 
 loadEnvConfig(process.cwd());
@@ -95,7 +97,7 @@ export const cookieHeader = (cookies: SessionCookies) => cookies.map((c) => `${c
  * Words only the Dashboard shows. A refused request's 404 must contain none
  * of them (nor any fixture name).
  */
-export const DASHBOARD_WORDS = ['运营看板', '看板导航', '等候名单', '指标定义', '记录接入', '需要你看一眼', '仅本人', 'dashfixture', 'Fixture0', 'Wisher'];
+export const DASHBOARD_WORDS = ['运营看板', '看板导航', '等候名单', '指标定义', '记录接入', '需要你看一眼', '仅本人', 'dashfixture', 'Fixture0', 'Wisher', 'Debug mode', 'debug.example', '示例数据'];
 
 /**
  * A 404 body with the requested address taken out: Next writes the address
@@ -106,4 +108,33 @@ export function withoutAddress(body: string, path: string): string {
   let out = body;
   for (const segment of path.split('/').filter(Boolean)) out = out.split(segment).join('<segment>');
   return out;
+}
+
+/**
+ * Debug mode's sample data for one LA day, as the generator makes it
+ * (src/dashboard/debug.ts, server-only): the fixture build answers it through
+ * a test-only route.
+ */
+export async function debugSnapshotFor(day: string): Promise<DashboardSnapshot> {
+  const res = await fetch(`${NEW_BASE_URL}/api/e2e/debug-snapshot?day=${encodeURIComponent(day)}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`reading the Debug mode sample data: ${res.status} (is ${NEW_BASE_URL} a fixture build?)`);
+  return (await res.json()) as DashboardSnapshot;
+}
+
+/**
+ * Makes the database unreachable for one browser's Dashboard requests: the
+ * fixture build refuses every Dashboard read made while serving a request
+ * that carries this probe's cookie, and counts them (e2e/fixtures/dashboard.ts).
+ */
+export async function unreachableDatabase(context: BrowserContext) {
+  const probe = crypto.randomUUID();
+  await context.addCookies([{ name: DASHBOARD_PROBE_COOKIE, value: probe, url: NEW_BASE_URL, sameSite: 'Lax' }]);
+  return {
+    /** How many Dashboard reads were tried (and refused) for this browser so far. */
+    async reads(): Promise<number> {
+      const res = await fetch(`${NEW_BASE_URL}/api/e2e/dashboard-probe?probe=${probe}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`reading the Dashboard probe: ${res.status} (is ${NEW_BASE_URL} a fixture build?)`);
+      return ((await res.json()) as { reads: number }).reads;
+    },
+  };
 }

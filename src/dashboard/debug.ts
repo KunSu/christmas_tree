@@ -1,0 +1,268 @@
+import 'server-only';
+import { EVENTS, type EventKey } from './catalog';
+import { addDays, laDay } from './metrics';
+import type {
+  DashboardSnapshot,
+  EventsSummaryReading,
+  PhotoRow,
+  SizesReading,
+  TreeRow,
+  TurnedAwayRow,
+  UserRow,
+  WishlistRow,
+} from './types';
+
+/**
+ * Debug mode's sample data (GLOSSARY.md, "Debug mode"): a whole Dashboard
+ * snapshot made up for one LA day, in the same types the loader reads, so the
+ * same screens and calculations run on it. Server-only, and it reads nothing:
+ * no database, no environment, no clock (the day comes in).
+ *
+ * A plausible year ending on that day: more people around Christmas, quiet
+ * in summer, busier at weekends, a few days with nothing at all, and one
+ * capacity item over 80%. Seeded by the day, so a day always gives the same
+ * data. Nothing happens after 01:00 of that day, so no row is in the future
+ * (bar the first hour after midnight) while the day stays the same.
+ *
+ * Each part of the snapshot draws from its own seeded stream (`streamFor`):
+ * a new part (a reading function's result) gets a stream of its own and a
+ * function here, and the numbers of every other part stay as they were.
+ *
+ * Every name is obviously made up and every e-mail is on `debug.example`, a
+ * domain reserved for examples. This ships in every build, Production too:
+ * it holds no real data and no secret.
+ */
+
+export const DEBUG_DOMAIN = 'debug.example';
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const MB = 1024 ** 2;
+const GB = 1024 ** 3;
+const YEAR_DAYS = 365;
+
+// ---------------------------------------------------------------- seeding
+
+type Rng = () => number;
+
+/** FNV-1a, 32-bit. */
+function hash(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** mulberry32: small, fast, and the same everywhere. */
+function mulberry32(seed: number): Rng {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** One part's own stream for one day. */
+const streamFor = (today: string, part: string): Rng => mulberry32(hash(`debug:${today}:${part}`));
+
+const int = (rng: Rng, lo: number, hi: number) => lo + Math.floor(rng() * (hi - lo + 1));
+
+function weighted<T>(rng: Rng, items: readonly (readonly [T, number])[]): T {
+  const total = items.reduce((n, [, w]) => n + w, 0);
+  let r = rng() * total;
+  for (const [item, w] of items) {
+    r -= w;
+    if (r < 0) return item;
+  }
+  return items[items.length - 1][0];
+}
+
+const pad4 = (n: number) => String(n).padStart(4, '0');
+
+/** A UUID that says what it is: `deb0000<kind>-…-<n>`. */
+const debugId = (kind: 'a' | 'b', n: number) => `deb0000${kind}-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+
+// ---------------------------------------------------------------- time
+
+const LA_HOUR = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', hourCycle: 'h23' });
+
+/** The instant `minute` minutes after midnight of an LA day. */
+function laInstant(day: string, minute: number): number {
+  // As if Pacific Standard Time (UTC−8); in daylight time the same wall clock is an hour earlier.
+  const standard = Date.parse(`${day}T00:00:00Z`) + 8 * HOUR + minute * MINUTE;
+  const sameClock = laDay(new Date(standard)) === day && Number(LA_HOUR.format(standard)) === Math.floor(minute / 60);
+  return sameClock ? standard : standard - HOUR;
+}
+
+/** Nothing in the sample happens after this: 01:00 of the day it is made for. */
+const cutoffOf = (today: string) => laInstant(today, 60);
+
+/** A time on `day`: any minute, or within the first hour when `day` is today. */
+const timeOn = (rng: Rng, day: string, today: string) => laInstant(day, day === today ? int(rng, 0, 59) : int(rng, 0, 1439));
+
+/** The days of the year ending today, oldest first. */
+const yearOf = (today: string) => Array.from({ length: YEAR_DAYS }, (_, i) => addDays(today, i - (YEAR_DAYS - 1)));
+
+/**
+ * How busy a day is: a peak around Christmas each December, quiet in
+ * summer, busier at weekends.
+ */
+function busyness(day: string): number {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  const year = new Date(at).getUTCFullYear();
+  const fromPeak = Math.min(...[year - 1, year, year + 1].map((y) => Math.abs(at - Date.UTC(y, 11, 22)) / DAY));
+  const weekday = new Date(at).getUTCDay();
+  return (0.6 + 7 * Math.exp(-((fromPeak / 12) ** 2))) * (weekday === 0 || weekday === 6 ? 1.3 : 1);
+}
+
+/** How many things happen on `day` at a base rate: a few days have none at all. */
+function countOn(rng: Rng, day: string, base: number): number {
+  if (rng() < 0.05) return 0;
+  return Math.round(base * busyness(day) * (0.5 + rng()));
+}
+
+// ---------------------------------------------------------------- Wish list
+
+const FIRST_NAMES = ['Sample', 'Fake', 'Mock', 'Pretend'] as const;
+
+const COUNTRIES: readonly (readonly [string | null, number])[] = [
+  ['US', 3], ['GB', 4], ['CA', 3], ['DE', 2], ['FR', 2], ['JP', 2], ['AU', 2], ['BR', 1], ['IN', 1], ['MX', 1], [null, 0.5],
+];
+
+function wishlistOf(today: string): WishlistRow[] {
+  const rng = streamFor(today, 'wishlist');
+  const rows: WishlistRow[] = [];
+  for (const day of yearOf(today)) {
+    for (let k = countOn(rng, day, 3); k > 0; k--) {
+      const n = pad4(rows.length + 1);
+      const first = FIRST_NAMES[int(rng, 0, FIRST_NAMES.length - 1)];
+      rows.push({
+        firstName: first,
+        lastName: `Person ${n}`,
+        email: `${first.toLowerCase()}-${n}@${DEBUG_DOMAIN}`,
+        country: weighted(rng, COUNTRIES),
+        createdAt: new Date(timeOn(rng, day, today)).toISOString(),
+      });
+    }
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------------- accounts, Trees, photos
+
+/** The imported Trees' photos (Demo, family, Rose): in the site-wide photo count only. */
+const IMPORTED_PHOTOS = 31;
+/** A safety net under the 1500 site-wide photos, so that item never passes 80%. */
+const PHOTO_BUDGET = 1100;
+const TREE_PHOTO_LIMIT = 20;
+
+function accountsOf(today: string): Pick<DashboardSnapshot, 'users' | 'trees' | 'photos'> {
+  const rng = streamFor(today, 'accounts');
+  const cutoff = cutoffOf(today);
+  const users: UserRow[] = [];
+  const trees: TreeRow[] = [];
+  const photos: PhotoRow[] = [];
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  const addTree = (ownerId: string, createdAt: number) => {
+    if (createdAt > cutoff) return;
+    const id = debugId('b', trees.length + 1);
+    let deletedAt: number | null = null;
+    let purgeClaimedAt: number | null = null;
+    if (rng() < 0.08) {
+      deletedAt = createdAt + int(rng, 1, 20) * DAY + int(rng, 0, 23) * HOUR;
+      if (deletedAt > cutoff) deletedAt = null;
+      else if (deletedAt + 30 * DAY + 2 * HOUR <= cutoff) purgeClaimedAt = deletedAt + 30 * DAY + 2 * HOUR;
+    }
+    trees.push({ id, ownerId, createdAt: iso(createdAt), deletedAt: deletedAt === null ? null : iso(deletedAt), purgeClaimedAt: purgeClaimedAt === null ? null : iso(purgeClaimedAt) });
+
+    // The purge takes a Tree's photos with it.
+    if (purgeClaimedAt !== null || rng() >= 0.78) return;
+    const count = rng() < 0.03 ? TREE_PHOTO_LIMIT : int(rng, 1, 3);
+    let at = createdAt + (0.05 + rng() ** 2 * 30) * HOUR;
+    for (let k = 0; k < count && at <= cutoff && photos.length < PHOTO_BUDGET; k++) {
+      photos.push({ treeId: id, createdAt: iso(at) });
+      at += rng() * 48 * HOUR;
+    }
+  };
+
+  for (const day of yearOf(today)) {
+    for (let k = countOn(rng, day, 1.5); k > 0; k--) {
+      const n = users.length + 1;
+      const id = debugId('a', n);
+      const signedUpAt = timeOn(rng, day, today);
+      users.push({ id, email: `owner-${pad4(n)}@${DEBUG_DOMAIN}`, createdAt: iso(signedUpAt) });
+
+      // Most make a first Tree soon, some only after their 7 days; a few make a second and a third.
+      if (rng() >= 0.62) continue;
+      const firstAt = signedUpAt + (0.1 + rng() ** 2 * 200) * HOUR;
+      addTree(id, firstAt);
+      if (rng() >= 0.18) continue;
+      const secondAt = firstAt + int(rng, 1, 40) * DAY;
+      addTree(id, secondAt);
+      if (rng() >= 0.35) continue;
+      addTree(id, secondAt + int(rng, 1, 20) * DAY);
+    }
+  }
+  return { users, trees, photos };
+}
+
+// ---------------------------------------------------------------- sizes
+
+/** File storage between 82% and 90% of its 1 GB: the one capacity item over 80%. */
+function sizesOf(today: string): SizesReading & { state: 'ok' } {
+  const rng = streamFor(today, 'sizes');
+  return { state: 'ok', dbBytes: Math.round((90 + rng() * 60) * MB), storageBytes: Math.round((0.82 + rng() * 0.08) * GB) };
+}
+
+// ---------------------------------------------------------------- Events summary
+
+/** Rough weekly volume per Event name; the rest get a handful. */
+const WEEKLY: Partial<Record<EventKey, readonly [number, number]>> = {
+  page_view: [2000, 4000],
+  tree_view: [300, 700],
+  scene_start: [400, 900],
+  scene_load: [380, 880],
+  click_sign_in: [60, 200],
+  click_open_demo: [80, 250],
+  auth_result: [50, 180],
+};
+
+function eventsSummaryOf(today: string): EventsSummaryReading {
+  const rng = streamFor(today, 'events-summary');
+  const cutoff = cutoffOf(today);
+  const byName = EVENTS.map((e) => {
+    const [lo, hi] = WEEKLY[e.key] ?? [5, 120];
+    return { name: e.key, count7d: int(rng, lo, hi), lastAt: new Date(cutoff - int(rng, 1, 600) * MINUTE).toISOString() };
+  });
+  // A few days in the last 30 had visitors turned away; one always did.
+  const turnedAway: TurnedAwayRow[] = [{ day: addDays(today, -3), reason: 'server_busy', count: int(rng, 5, 40) }];
+  for (let i = 29; i >= 0; i--) {
+    if (i === 3 || rng() >= 0.2) continue;
+    turnedAway.push({ day: addDays(today, -i), reason: rng() < 0.5 ? 'server_busy' : 'too_frequent', count: int(rng, 1, 25) });
+  }
+  turnedAway.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  return { state: 'ok', byName, turnedAway, eventsBytes: Math.round((25 + rng() * 20) * MB) };
+}
+
+// ---------------------------------------------------------------- the snapshot
+
+/** The whole sample snapshot for one LA day (YYYY-MM-DD). */
+export function debugSnapshot(today: string): DashboardSnapshot {
+  const wishlist = wishlistOf(today);
+  const { users, trees, photos } = accountsOf(today);
+  return {
+    wishlist,
+    users,
+    trees,
+    photos,
+    sitePhotoCount: photos.length + IMPORTED_PHOTOS,
+    sizes: sizesOf(today),
+    eventsSummary: eventsSummaryOf(today),
+  };
+}

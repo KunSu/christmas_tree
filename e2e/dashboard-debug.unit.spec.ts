@@ -1,0 +1,86 @@
+import { expect, test } from '@playwright/test';
+import { computeView } from '../src/dashboard/metrics';
+import type { DashboardSnapshot } from '../src/dashboard/types';
+import { debugSnapshotFor } from './support/dashboard';
+
+/**
+ * Debug mode's sample data, from the generator itself: the fixture build
+ * answers it for any LA day through a test-only route (the generator is
+ * server-only). The numbers on screen are checked in e2e/dashboard.spec.ts.
+ */
+
+/** Noon in Los Angeles on a winter day (PST, UTC−8). */
+const noon = (day: string) => new Date(`${day}T20:00:00Z`);
+const view = (snapshot: DashboardSnapshot, day: string) =>
+  computeView(snapshot, '7d', noon(day), { internalIds: [], projectRef: null });
+
+test('the same LA day gives the same data, another day other data', async () => {
+  const [a, b, other] = await Promise.all([
+    debugSnapshotFor('2026-12-10'),
+    debugSnapshotFor('2026-12-10'),
+    debugSnapshotFor('2026-12-11'),
+  ]);
+  expect(a).toEqual(b);
+  expect(other).not.toEqual(a);
+});
+
+test('every person is obviously made up, on the reserved debug.example domain', async () => {
+  const snapshot = await debugSnapshotFor('2026-12-10');
+  expect(snapshot.wishlist.length).toBeGreaterThan(100);
+  for (const row of snapshot.wishlist) {
+    expect(row.email).toMatch(/^[a-z]+-\d{4}@debug\.example$/);
+    expect(`${row.firstName} ${row.lastName}`).toMatch(/^(Sample|Fake|Mock|Pretend) Person \d{4}$/);
+  }
+  expect(snapshot.users.length).toBeGreaterThan(50);
+  for (const user of snapshot.users) expect(user.email).toMatch(/@debug\.example$/);
+});
+
+test('nothing happens after the LA day it was made for', async () => {
+  const snapshot = await debugSnapshotFor('2026-12-10');
+  // 2026-12-11 00:00 in Los Angeles.
+  const end = Date.parse('2026-12-11T08:00:00Z');
+  const times = [
+    ...snapshot.wishlist.map((r) => r.createdAt),
+    ...snapshot.users.map((u) => u.createdAt),
+    ...snapshot.trees.flatMap((t) => [t.createdAt, t.deletedAt, t.purgeClaimedAt]),
+    ...snapshot.photos.map((p) => p.createdAt),
+  ].filter((t): t is string => t !== null);
+  for (const t of times) expect(Date.parse(t)).toBeLessThan(end);
+});
+
+test('a year of Wish list joins peaks in December and has some empty days', async () => {
+  for (const day of ['2026-12-10', '2027-02-14']) {
+    const { daily } = view(await debugSnapshotFor(day), day).wishlist;
+    expect(daily).toHaveLength(365);
+    const busiest = daily.reduce((a, b) => (b.count > a.count ? b : a));
+    expect(busiest.day.slice(5, 7), `${day}: busiest day ${busiest.day}`).toBe('12');
+    const empty = daily.filter((d) => d.count === 0).length;
+    expect(empty, `${day}: empty days`).toBeGreaterThanOrEqual(5);
+    expect(empty, `${day}: empty days`).toBeLessThan(60);
+  }
+});
+
+test('exactly one capacity item is over 80%, none at its limit', async () => {
+  for (const day of ['2026-12-10', '2027-02-14']) {
+    const { capacity } = view(await debugSnapshotFor(day), day).health;
+    expect(capacity.filter((c) => c.status === 'warn').map((c) => c.key), day).toHaveLength(1);
+    expect(capacity.filter((c) => c.status === 'alert'), day).toEqual([]);
+  }
+});
+
+test('the screens that already have data have plenty to show', async () => {
+  const day = '2026-12-10';
+  const v = view(await debugSnapshotFor(day), day);
+  expect(v.health.emptyTrees.eligible).toBeGreaterThan(20);
+  expect(v.health.emptyTrees.empty).toBeGreaterThan(0);
+  expect(v.health.ceilings.treesAtPhotoLimit).toBeGreaterThan(0);
+  expect(v.health.ceilings.ownersAtTreeLimit).toBeGreaterThan(0);
+  // A funnel cohort still inside its 7 days.
+  expect(v.funnel.cohorts.some((c) => c.inProgress && c.signedUp > 0)).toBe(true);
+  expect(v.funnel.totals.madeFirstTree).toBeGreaterThan(0);
+  expect(v.funnel.totals.addedFirstPhoto).toBeGreaterThan(0);
+  // Every Event name is arriving, some were turned away.
+  expect(v.events.perName.every((e) => e.arriving)).toBe(true);
+  expect(v.events.turnedAway.length).toBeGreaterThan(0);
+  expect(v.events.eventsBytes).toBeGreaterThan(0);
+});
