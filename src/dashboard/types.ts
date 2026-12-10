@@ -173,11 +173,46 @@ export interface HealthResult {
   server_errors_daily: SeriesDay[];
 }
 
+/** The pages that show a 3D scene, as its Events name them. */
+export type ScenePage = 'landing' | 'demo' | 'tree' | 'owner';
+export type SceneDevice = 'mobile' | 'desktop';
+
+/** One row of 3D scene attempts. */
+export interface SceneAttempts {
+  /** scene_start: every attempt, with or without a result. */
+  starts: number;
+  /** No WebGL. */
+  unsupported: number;
+  /** Not shown within 15 seconds. */
+  not_ready: number;
+  /** A start with no result (the page was left first). */
+  no_result: number;
+  /** Time to show it, of the shown ones; null when none was. */
+  p50_ms: number | null;
+  p90_ms: number | null;
+}
+
+/** `christmas_tree.dashboard_growth_more(p_today, p_internal_ids)`: the growth group beside its Delivered trees. */
+export interface GrowthMoreResult {
+  /** First recorded LA day, YYYY-MM-DD. */
+  recording_start: string;
+  scene: Windowed<{ all: SceneAttempts; by_page: Record<ScenePage, Record<SceneDevice, SceneAttempts>> }>;
+  /** Visitor x Tree pairs: saw the PIN page; of them, got it right; got the Tree locked. */
+  pin: Windowed<{ shown: number; ok: number; locked: number }>;
+  /** Counted Trees, not deleted, locked right now (from the table). */
+  pin_locked_now: number;
+  /** Delete, Delete permanently, the 30-day clean-up, Restore. */
+  deletions: Windowed<{ soft: number; permanent: number; purge: number; restored: number }>;
+  /** Owners whose first Tree is at least 7 days old; of them, active in the window on another day. */
+  returning_owners: Windowed<{ eligible: number; returned: number }>;
+}
+
 /** Every reading function's result, by Dashboard group. A new function adds its key here. */
 export interface ReadingResults {
   landing: LandingResult;
   demo: DemoResult;
   health: HealthResult;
+  growth_more: GrowthMoreResult;
 }
 
 export type ReadingKey = keyof ReadingResults;
@@ -375,6 +410,31 @@ export interface HealthEventsView {
   serverErrors: { byRoute: { route: ServerErrorRoute | 'other'; count: number }[]; all: number; daily: SeriesDay[] };
 }
 
+/** A row of 3D scene attempts for the screen. */
+export interface SceneView {
+  starts: number;
+  unsupported: number;
+  notReady: number;
+  noResult: number;
+  /** (unsupported + notReady) / starts, null when nothing started. */
+  failureRate: number | null;
+  p50Ms: number | null;
+  p90Ms: number | null;
+}
+
+export interface GrowthMoreView {
+  /** 'launch' (上线以来) starts here for these numbers. */
+  recordingStart: string;
+  scene: { all: SceneView; rows: ({ page: ScenePage; device: SceneDevice } & SceneView)[] };
+  /** okRate = ok / shown, null when nobody saw a PIN page. */
+  pin: { shown: number; ok: number; locked: number; okRate: number | null };
+  /** 当前: not affected by the window. */
+  pinLockedNow: number;
+  deletions: { soft: number; permanent: number; purge: number; restored: number };
+  /** rate = returned / eligible, null when no Owner is eligible yet. */
+  returningOwners: { eligible: number; returned: number; rate: number | null };
+}
+
 export interface DashboardView {
   window: WindowKey;
   /** ISO timestamp of `now`. */
@@ -441,4 +501,7 @@ export interface DashboardView {
   demo: Readable<DemoView>;
   /** 健康's Event-based numbers, from `dashboard_health()`. */
   healthEvents: Readable<HealthEventsView>;
+
+  /** 增长 beside the Delivered trees, from `dashboard_growth_more()`. */
+  growthMore: Readable<GrowthMoreView>;
 }

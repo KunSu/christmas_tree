@@ -186,3 +186,32 @@ test('the health sample reads like the database would answer it, with the daily 
   expect(health.server_errors_daily).toHaveLength(365);
   expect(health.server_errors_daily.reduce((n, d) => n + (d.count ?? 0), 0)).toBe(health.server_errors.launch.all);
 });
+
+test('the rest of the growth sample reads like the database would answer it', async () => {
+  const day = '2026-12-10';
+  const { readings } = await debugSnapshotFor(day);
+  if (readings.growth_more.state !== 'ok' || readings.landing.state !== 'ok') throw new Error('no growth reading');
+  const growth = readings.growth_more.result;
+  // One recording start across the screens.
+  expect(growth.recording_start).toBe(readings.landing.result.recording_start);
+  for (const w of ['today', '7d', 'launch'] as const) {
+    const { all, by_page } = growth.scene[w];
+    const rows = Object.values(by_page).flatMap((devices) => Object.values(devices));
+    expect(rows.reduce((n, r) => n + r.starts, 0), w).toBe(all.starts);
+    expect(all.unsupported + all.not_ready + all.no_result, w).toBeLessThanOrEqual(all.starts);
+    if (all.p50_ms !== null) expect(all.p50_ms, w).toBeLessThanOrEqual(all.p90_ms ?? 0);
+    expect(growth.pin[w].ok + growth.pin[w].locked, w).toBeLessThanOrEqual(growth.pin[w].shown);
+    expect(growth.returning_owners[w].returned, w).toBeLessThanOrEqual(growth.returning_owners[w].eligible);
+  }
+  // Plenty to look at over the last week: every page started, some failed, Owners came back.
+  const week = growth.scene['7d'];
+  for (const page of ['landing', 'demo', 'tree', 'owner'] as const) {
+    expect(week.by_page[page].mobile.starts + week.by_page[page].desktop.starts, page).toBeGreaterThan(0);
+  }
+  expect(week.all.unsupported + week.all.not_ready).toBeGreaterThan(0);
+  expect(growth.pin['7d'].shown).toBeGreaterThan(0);
+  expect(growth.pin_locked_now).toBeGreaterThan(0);
+  expect(growth.returning_owners.launch.returned).toBeGreaterThan(0);
+  const deletions = growth.deletions.launch;
+  expect(Math.min(deletions.soft, deletions.permanent, deletions.purge, deletions.restored)).toBeGreaterThan(0);
+});

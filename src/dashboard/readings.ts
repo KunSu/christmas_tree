@@ -12,13 +12,24 @@
  * Pure: no data, no secret. Server code and tests import it.
  */
 
-import type { DemoResult, HealthResult, LandingResult, ReadingKey, ReadingResults, ServerErrorRoute, WindowKey } from './types';
+import type {
+  DemoResult,
+  GrowthMoreResult,
+  HealthResult,
+  LandingResult,
+  ReadingKey,
+  ReadingResults,
+  SceneAttempts,
+  ServerErrorRoute,
+  WindowKey,
+} from './types';
 
 /** The database function behind each group (schema christmas_tree). */
 export const READING_FUNCTIONS: { readonly [K in ReadingKey]: string } = {
   landing: 'dashboard_landing',
   demo: 'dashboard_demo',
   health: 'dashboard_health',
+  growth_more: 'dashboard_growth_more',
 };
 
 export const READING_KEYS = Object.keys(READING_FUNCTIONS) as ReadingKey[];
@@ -141,9 +152,44 @@ const isHealth = shape<HealthResult>({
   server_errors_daily: isSeries,
 });
 
+const isCountOrNull: Check = (v) => v === null || isCount(v);
+
+const isSceneAttempts = shape<SceneAttempts>({
+  starts: isCount,
+  unsupported: isCount,
+  not_ready: isCount,
+  no_result: isCount,
+  p50_ms: isCountOrNull,
+  p90_ms: isCountOrNull,
+});
+
+const isSceneDevices = shape<GrowthMoreResult['scene']['today']['by_page']['landing']>({ mobile: isSceneAttempts, desktop: isSceneAttempts });
+
+const isGrowthMore = shape<GrowthMoreResult>({
+  recording_start: isDay,
+  scene: windowed(
+    shape<GrowthMoreResult['scene']['today']>({
+      all: isSceneAttempts,
+      by_page: shape<GrowthMoreResult['scene']['today']['by_page']>({
+        landing: isSceneDevices,
+        demo: isSceneDevices,
+        tree: isSceneDevices,
+        owner: isSceneDevices,
+      }),
+    }),
+  ),
+  pin: windowed(shape<GrowthMoreResult['pin']['today']>({ shown: isCount, ok: isCount, locked: isCount })),
+  pin_locked_now: isCount,
+  deletions: windowed(
+    shape<GrowthMoreResult['deletions']['today']>({ soft: isCount, permanent: isCount, purge: isCount, restored: isCount }),
+  ),
+  returning_owners: windowed(shape<GrowthMoreResult['returning_owners']['today']>({ eligible: isCount, returned: isCount })),
+});
+
 /** A document of the wrong shape is a failed read, never a partial one. */
 export const READING_CHECKS: { readonly [K in ReadingKey]: (doc: unknown) => doc is ReadingResults[K] } = {
   landing: (doc): doc is LandingResult => isLanding(doc),
   demo: (doc): doc is DemoResult => isDemo(doc),
   health: (doc): doc is HealthResult => isHealth(doc),
+  growth_more: (doc): doc is GrowthMoreResult => isGrowthMore(doc),
 };

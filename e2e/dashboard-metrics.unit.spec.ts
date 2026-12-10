@@ -3,10 +3,12 @@ import { computeView, parseWindow } from '../src/dashboard/metrics';
 import type {
   DashboardSnapshot,
   DemoResult,
+  GrowthMoreResult,
   HealthResult,
   LandingResult,
   PhotoRow,
   Readings,
+  SceneAttempts,
   TreeRow,
   UserRow,
   WindowKey,
@@ -37,7 +39,7 @@ function snapshot(parts: Omit<Partial<DashboardSnapshot>, 'readings'> & { readin
     sitePhotoCount: 0,
     sizes: { state: 'ok', dbBytes: 0, storageBytes: 0 },
     eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 0 },
-    readings: { landing: { state: 'missing' }, demo: { state: 'missing' }, health: { state: 'missing' }, ...readings },
+    readings: { landing: { state: 'missing' }, demo: { state: 'missing' }, health: { state: 'missing' }, growth_more: { state: 'missing' }, ...readings },
     ...rest,
   };
 }
@@ -823,5 +825,75 @@ test.describe('健康, from its reading function', () => {
       expect(shown.healthEvents).toEqual({ state: 'unreadable', reason });
       expect(shown.statuses.cronHealth).toBeUndefined();
     }
+  });
+});
+
+test.describe('增长 beside the Delivered trees, from its reading function', () => {
+  const none: SceneAttempts = { starts: 0, unsupported: 0, not_ready: 0, no_result: 0, p50_ms: null, p90_ms: null };
+  const byPage = (rows: Partial<Record<'landing' | 'demo' | 'tree' | 'owner', Partial<Record<'mobile' | 'desktop', SceneAttempts>>>>) =>
+    Object.fromEntries(
+      (['landing', 'demo', 'tree', 'owner'] as const).map((p) => [p, { mobile: rows[p]?.mobile ?? none, desktop: rows[p]?.desktop ?? none }]),
+    ) as GrowthMoreResult['scene']['today']['by_page'];
+  const landingDesktop: SceneAttempts = { starts: 8, unsupported: 1, not_ready: 1, no_result: 2, p50_ms: 900, p90_ms: 2400 };
+  const treeMobile: SceneAttempts = { starts: 2, unsupported: 0, not_ready: 1, no_result: 0, p50_ms: 3000, p90_ms: 3000 };
+  const all: SceneAttempts = { starts: 10, unsupported: 1, not_ready: 2, no_result: 2, p50_ms: 1000, p90_ms: 2800 };
+  const week = { all, by_page: byPage({ landing: { desktop: landingDesktop }, tree: { mobile: treeMobile } }) };
+  const result: GrowthMoreResult = {
+    recording_start: '2026-12-10',
+    scene: { today: { all: none, by_page: byPage({}) }, '7d': week, launch: week },
+    pin: { today: { shown: 0, ok: 0, locked: 0 }, '7d': { shown: 8, ok: 6, locked: 1 }, launch: { shown: 8, ok: 6, locked: 1 } },
+    pin_locked_now: 2,
+    deletions: {
+      today: { soft: 1, permanent: 0, purge: 0, restored: 0 },
+      '7d': { soft: 4, permanent: 2, purge: 1, restored: 1 },
+      launch: { soft: 4, permanent: 2, purge: 1, restored: 1 },
+    },
+    returning_owners: {
+      today: { eligible: 20, returned: 1 },
+      '7d': { eligible: 20, returned: 5 },
+      launch: { eligible: 20, returned: 9 },
+    },
+  };
+  const withResult = snapshot({ readings: { growth_more: { state: 'ok', result } } });
+
+  test('the window’s numbers, with the failure rate over every start and the PIN and return rates', () => {
+    expect(view(withResult, { window: '7d' }).growthMore).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-10',
+      scene: { all: { starts: 10, unsupported: 1, notReady: 2, noResult: 2, failureRate: 0.3, p50Ms: 1000, p90Ms: 2800 } },
+      pin: { shown: 8, ok: 6, locked: 1, okRate: 0.75 },
+      pinLockedNow: 2,
+      deletions: { soft: 4, permanent: 2, purge: 1, restored: 1 },
+      returningOwners: { eligible: 20, returned: 5, rate: 0.25 },
+    });
+    expect(view(withResult, { window: 'launch' }).growthMore).toMatchObject({ returningOwners: { returned: 9, rate: 0.45 } });
+  });
+
+  test('the scene rows: only page and device pairs that started, in page order, desktop first', () => {
+    const shown = view(withResult, { window: '7d' }).growthMore;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.scene.rows).toEqual([
+      { page: 'landing', device: 'desktop', starts: 8, unsupported: 1, notReady: 1, noResult: 2, failureRate: 0.25, p50Ms: 900, p90Ms: 2400 },
+      { page: 'tree', device: 'mobile', starts: 2, unsupported: 0, notReady: 1, noResult: 0, failureRate: 0.5, p50Ms: 3000, p90Ms: 3000 },
+    ]);
+  });
+
+  test('nothing in the window: no rates, not 0%, and the current locks still shown', () => {
+    expect(view(withResult, { window: 'today' }).growthMore).toMatchObject({
+      scene: { all: { starts: 0, failureRate: null, p50Ms: null }, rows: [] },
+      pin: { shown: 0, okRate: null },
+      pinLockedNow: 2,
+    });
+    const young = { ...result, returning_owners: { ...result.returning_owners, today: { eligible: 0, returned: 0 } } };
+    expect(view(snapshot({ readings: { growth_more: { state: 'ok', result: young } } }), { window: 'today' }).growthMore).toMatchObject({
+      returningOwners: { eligible: 0, returned: 0, rate: null },
+    });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero', () => {
+    expect(view(snapshot({ readings: { growth_more: { state: 'missing' } } })).growthMore).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    expect(view(snapshot({ readings: { growth_more: { state: 'error' } } })).growthMore).toEqual({ state: 'unreadable', reason: '读取失败' });
+    // The other function is unaffected.
+    expect(view(withResult).landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
   });
 });

@@ -11,6 +11,8 @@ import type {
   DayCount,
   DemoResult,
   DemoView,
+  GrowthMoreResult,
+  GrowthMoreView,
   EventsView,
   FunnelCohort,
   HealthEventsView,
@@ -20,6 +22,10 @@ import type {
   PhotoRow,
   Readable,
   Reading,
+  SceneAttempts,
+  SceneDevice,
+  ScenePage,
+  SceneView,
   Status,
   TreeRow,
   WindowKey,
@@ -472,6 +478,46 @@ function dailyJobAttention(job: HealthEventsView['dailyJob'], now: Date): Attent
   return items;
 }
 
+const SCENE_PAGES: readonly ScenePage[] = ['landing', 'demo', 'tree', 'owner'];
+const SCENE_DEVICES: readonly SceneDevice[] = ['desktop', 'mobile'];
+
+/** A failure is no WebGL or not shown within 15 seconds, over every start (one with no result included). */
+function sceneOf(a: SceneAttempts): SceneView {
+  return {
+    starts: a.starts,
+    unsupported: a.unsupported,
+    notReady: a.not_ready,
+    noResult: a.no_result,
+    failureRate: rateOf(a.unsupported + a.not_ready, a.starts),
+    p50Ms: a.p50_ms,
+    p90Ms: a.p90_ms,
+  };
+}
+
+function growthMoreOf(result: GrowthMoreResult, window: WindowKey): GrowthMoreView {
+  const scene = result.scene[window];
+  const pin = result.pin[window];
+  const returning = result.returning_owners[window];
+  return {
+    recordingStart: result.recording_start,
+    scene: {
+      all: sceneOf(scene.all),
+      // Only the pairs that started, so the table lists what happened.
+      rows: SCENE_PAGES.flatMap((page) =>
+        SCENE_DEVICES.filter((device) => scene.by_page[page][device].starts > 0).map((device) => ({
+          page,
+          device,
+          ...sceneOf(scene.by_page[page][device]),
+        })),
+      ),
+    },
+    pin: { ...pin, okRate: rateOf(pin.ok, pin.shown) },
+    pinLockedNow: result.pin_locked_now,
+    deletions: result.deletions[window],
+    returningOwners: { ...returning, rate: rateOf(returning.returned, returning.eligible) },
+  };
+}
+
 // ---------------------------------------------------------------- view
 
 const STATUS_RANK: Record<Status, number> = { none: 0, warn: 1, alert: 2 };
@@ -542,5 +588,6 @@ export function computeView(
     landing: readableOf(snapshot.readings.landing, (r) => landingOf(r, window)),
     demo: readableOf(snapshot.readings.demo, (r) => demoOf(r, window)),
     healthEvents,
+    growthMore: readableOf(snapshot.readings.growth_more, (r) => growthMoreOf(r, window)),
   };
 }

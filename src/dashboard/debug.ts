@@ -5,12 +5,16 @@ import type {
   DashboardSnapshot,
   DemoResult,
   EventsSummaryReading,
+  GrowthMoreResult,
   HealthResult,
   LandingResult,
   PeopleAndClicks,
   PhotoRow,
   ReadingResults,
   Readings,
+  SceneAttempts,
+  SceneDevice,
+  ScenePage,
   SeriesDay,
   ServerErrorRoute,
   SizesReading,
@@ -561,6 +565,105 @@ function healthOf(today: string): HealthResult {
   };
 }
 
+/** `percentile_cont` of ascending values, rounded to a whole ms as the database rounds it; null for none. */
+function percentile(sorted: readonly number[], p: number): number | null {
+  if (sorted.length === 0) return null;
+  const at = p * (sorted.length - 1);
+  const lo = Math.floor(at);
+  const hi = Math.min(lo + 1, sorted.length - 1);
+  return Math.round(sorted[lo] + (at - lo) * (sorted[hi] - sorted[lo]));
+}
+
+/** Rough daily 3D scene starts per page at a base rate. */
+const SCENE_BASE: Record<ScenePage, number> = { landing: 22, demo: 8, tree: 18, owner: 4 };
+const SCENE_PAGES = Object.keys(SCENE_BASE) as ScenePage[];
+
+/**
+ * 增长 beside the Delivered trees: a sample year of 3D scene attempts, PIN
+ * pairs, deletes and Owners coming back, as Events would have them, counted
+ * the way `dashboard_growth_more()` counts. Phones fail and load slower than
+ * desktops; a few starts never report. Today has only its first hour.
+ */
+function growthMoreOf(today: string): GrowthMoreResult {
+  const rng = streamFor(today, 'growth-more');
+  const start = debugRecordingStart(today);
+  const days = yearOf(today).filter((day) => day >= start);
+  const share = (day: string) => (day === today ? 1 / 24 : 1);
+  const many = (day: string, base: number) => Math.round(countOn(rng, day, base) * share(day));
+
+  type Attempt = { day: string; page: ScenePage; device: SceneDevice; result: 'ok' | 'unsupported' | 'not_ready_15s' | null; ms: number };
+  const attempts: Attempt[] = [];
+  const pins: { day: string; ok: boolean; locked: boolean }[] = [];
+  const deletions: { day: string; kind: 'soft' | 'permanent' | 'purge' | 'restored' }[] = [];
+  const owners: { first: string; back: string[] }[] = [];
+  for (const day of days) {
+    for (const page of SCENE_PAGES) {
+      for (let k = many(day, SCENE_BASE[page]); k > 0; k--) {
+        const device: SceneDevice = rng() < 0.6 ? 'mobile' : 'desktop';
+        const r = rng();
+        const result =
+          r < 0.02 ? 'unsupported' : r < (device === 'mobile' ? 0.07 : 0.04) ? 'not_ready_15s' : r < (device === 'mobile' ? 0.11 : 0.07) ? null : 'ok';
+        const ms = result === 'not_ready_15s' ? 15_000 : Math.round((device === 'mobile' ? 900 : 500) + rng() ** 2 * 7000);
+        attempts.push({ day, page, device, result, ms });
+      }
+    }
+    for (let k = many(day, 4); k > 0; k--) {
+      const ok = rng() < 0.8;
+      pins.push({ day, ok, locked: !ok && rng() < 0.3 });
+    }
+    for (const [kind, base] of [['soft', 0.4], ['permanent', 0.2], ['purge', 0.15], ['restored', 0.1]] as const) {
+      for (let k = many(day, base); k > 0; k--) deletions.push({ day, kind });
+    }
+    for (let k = many(day, 1.5); k > 0; k--) {
+      const back: string[] = [];
+      if (rng() < 0.4) {
+        for (let n = int(rng, 1, 4), at = day; n > 0; n--) {
+          at = addDays(at, int(rng, 1, 30));
+          if (at <= today) back.push(at);
+        }
+      }
+      owners.push({ first: day, back });
+    }
+  }
+
+  const sceneRow = (rows: readonly Attempt[]): SceneAttempts => {
+    const shown = rows.filter((a) => a.result === 'ok').map((a) => a.ms).sort((a, b) => a - b);
+    return {
+      starts: rows.length,
+      unsupported: rows.filter((a) => a.result === 'unsupported').length,
+      not_ready: rows.filter((a) => a.result === 'not_ready_15s').length,
+      no_result: rows.filter((a) => a.result === null).length,
+      p50_ms: percentile(shown, 0.5),
+      p90_ms: percentile(shown, 0.9),
+    };
+  };
+  const eligible = owners.filter((o) => o.first <= addDays(today, -7));
+  return {
+    recording_start: start,
+    scene: perWindow(today, (inWindow) => {
+      const rows = attempts.filter((a) => inWindow(a.day));
+      const ofPage = (page: ScenePage) => ({
+        mobile: sceneRow(rows.filter((a) => a.page === page && a.device === 'mobile')),
+        desktop: sceneRow(rows.filter((a) => a.page === page && a.device === 'desktop')),
+      });
+      return { all: sceneRow(rows), by_page: { landing: ofPage('landing'), demo: ofPage('demo'), tree: ofPage('tree'), owner: ofPage('owner') } };
+    }),
+    pin: perWindow(today, (inWindow) => {
+      const rows = pins.filter((p) => inWindow(p.day));
+      return { shown: rows.length, ok: rows.filter((p) => p.ok).length, locked: rows.filter((p) => p.locked).length };
+    }),
+    pin_locked_now: int(rng, 1, 3),
+    deletions: perWindow(today, (inWindow) => {
+      const of = (kind: (typeof deletions)[number]['kind']) => deletions.filter((d) => d.kind === kind && inWindow(d.day)).length;
+      return { soft: of('soft'), permanent: of('permanent'), purge: of('purge'), restored: of('restored') };
+    }),
+    returning_owners: perWindow(today, (inWindow) => ({
+      eligible: eligible.length,
+      returned: eligible.filter((o) => o.back.some(inWindow)).length,
+    })),
+  };
+}
+
 /**
  * Every reading function's result for one LA day, as the database would
  * answer it: what Debug mode shows, and what the test-only fetch hook answers
@@ -568,7 +671,7 @@ function healthOf(today: string): HealthResult {
  */
 export function debugReadings(today: string): ReadingResults {
   const landing = landingRowsOf(today);
-  return { landing: landingOf(today, landing), demo: demoOf(today, landing), health: healthOf(today) };
+  return { landing: landingOf(today, landing), demo: demoOf(today, landing), health: healthOf(today), growth_more: growthMoreOf(today) };
 }
 
 // ---------------------------------------------------------------- the snapshot
