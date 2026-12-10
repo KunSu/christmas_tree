@@ -2,8 +2,8 @@ import type { APIRequestContext, APIResponse, Page } from '@playwright/test';
 import { GROUPS } from '../src/dashboard/catalog';
 import { DASHBOARD_ROOT_ID } from '../src/components/dashboard/theme';
 import { laDay } from '../src/dashboard/metrics';
-import { fmtBytes, fmtInt, fmtMs, fmtPct, shortDay } from '../src/components/dashboard/format';
-import type { DeliveredResult, DemoResult, GrowthMoreResult, HealthResult, LandingResult, WindowKey } from '../src/dashboard/types';
+import { fmtBytes, fmtHours, fmtInt, fmtMs, fmtPct, shortDay } from '../src/components/dashboard/format';
+import type { DeliveredResult, DemoResult, FunnelPath, FunnelResult, GrowthMoreResult, HealthResult, LandingResult, WindowKey } from '../src/dashboard/types';
 import {
   EVENTS_ARRIVING_NAME,
   EVENTS_BYTES,
@@ -212,13 +212,12 @@ test.describe('the allowlisted account', () => {
     await expect(row.getByText(`其中 Events 表 ${fmtBytes(EVENTS_BYTES)}`, { exact: true })).toBeVisible();
   });
 
-  test('every funnel step says whether it has data', async ({ page }) => {
+  test('every funnel step has data', async ({ page }) => {
     await openDashboard(page, '/dashboard/funnel');
     const steps = page.getByRole('region', { name: '六步，从到达首页到礼物送到' }).getByRole('listitem');
     await expect(steps).toHaveCount(6);
-    for (const [i, state] of ['待接入', '待接入', '已有数据', '已有数据', '已有数据', '待接入'].entries()) {
-      await expect(steps.nth(i).getByText(state, { exact: true })).toBeVisible();
-    }
+    for (let i = 0; i < 6; i++) await expect(steps.nth(i).getByText('已有数据', { exact: true })).toBeVisible();
+    await expect(page.getByRole('main').getByText('待接入')).toHaveCount(0);
   });
 
   test('one click on a metric’s name opens its definition', async ({ page }) => {
@@ -288,7 +287,7 @@ test.describe('Debug mode', () => {
     await expect(nav(page).getByRole('link', { name: '健康', exact: true })).toHaveAttribute('href', '/dashboard/health?window=today');
   });
 
-  test('stays on through the sidebar, the window switch, cards, search, Event chips and a reload', async ({ page }) => {
+  test('stays on through the sidebar, the window switch, cards, search and a reload', async ({ page }) => {
     await openDashboard(page, '/dashboard?debug=1');
     await expect(banner(page)).toBeVisible();
 
@@ -308,12 +307,6 @@ test.describe('Debug mode', () => {
     await expect(page).toHaveURL(/\/dashboard\?window=launch&debug=1$/);
     await page.getByRole('main').getByRole('link', { name: /谁在排队/ }).click();
     await expect(page).toHaveURL(/\/dashboard\/wishlist\?window=launch&debug=1(#.*)?$/);
-    await expect(banner(page)).toBeVisible();
-
-    // An Event chip on a 待接入 funnel step (the funnel's first step waits for page_view).
-    await nav(page).getByRole('link', { name: '新树主转化', exact: true }).click();
-    await page.getByRole('main').getByRole('link', { name: '打开了一个页面', exact: true }).first().click();
-    await expect(page).toHaveURL(/\/dashboard\/events\?window=launch&debug=1#event-page_view$/);
     await expect(banner(page)).toBeVisible();
 
     // Search.
@@ -859,6 +852,96 @@ test.describe('被送达的树, from Events', () => {
       await expect(northStar(page).getByText('读不到', { exact: true })).toBeVisible();
       await expect(northStar(page).getByText(reason === '迁移未应用' ? /迁移未应用/ : /出错了/)).toBeVisible();
       await expect(northStar(page).getByText(/棵新送达/)).toHaveCount(0);
+    });
+  }
+});
+
+/**
+ * The funnel from its reading function, as the other groups: the real
+ * reading path must show exactly the numbers Debug mode shows, and a failing
+ * function must show every step unreadable, never 0.
+ */
+test.describe('新树主转化, from Events', () => {
+  const banner = (page: Page) => page.getByRole('note', { name: '示例数据' });
+  const ANCHORS = ['arrived', 'clicked-sign-in', 'signed-up', 'first-tree', 'first-photo', 'delivered'];
+  const STEPS = ['clicked_sign_in', 'signed_up', 'first_tree', 'first_photo', 'delivered'] as const;
+  let funnel: FunnelResult;
+  test.beforeAll(async () => {
+    const sample = await debugSnapshotFor(laDay(new Date()));
+    if (sample.readings.funnel.state !== 'ok') throw new Error('the generator has no funnel reading');
+    funnel = sample.readings.funnel.result;
+  });
+  const people = (path: FunnelPath) => [path.arrived, ...STEPS.map((k) => path[k].people)];
+
+  async function expectFunnelNumbers(page: Page, window: WindowKey) {
+    const all = funnel.steps[window].all;
+    const counts = people(all);
+    for (const [i, anchor] of ANCHORS.entries()) {
+      const cells = page.locator(`#${anchor} > span`);
+      await expect(cells.nth(2).getByText('已有数据'), anchor).toBeVisible();
+      await expect(cells.nth(3), anchor).toHaveText(fmtInt(counts[i]));
+      if (i === 0) continue;
+      const step = all[STEPS[i - 1]];
+      await expect(cells.nth(4), anchor).toHaveText(fmtPct(counts[i - 1] ? counts[i] / counts[i - 1] : null));
+      await expect(cells.nth(5), anchor).toHaveText(fmtHours(step.median_seconds === null ? null : step.median_seconds / 3600));
+    }
+
+    const paths = page.getByRole('region', { name: '两条入口' }).getByRole('row');
+    for (const [label, key] of [['直接到首页', 'straight'], ['经示例树', 'via_demo']] as const) {
+      const n = people(funnel.steps[window][key]);
+      await expect(paths.filter({ hasText: label })).toHaveText(`${label}${n.map(fmtInt).join('')}${fmtPct(n[0] ? n[5] / n[0] : null, 1)}`);
+    }
+
+    const copied = funnel.copied_link[window];
+    const tile = page.locator('section[aria-labelledby="copied-link-title"]');
+    await expect(tile.getByText(fmtPct(copied.first_trees ? copied.copied / copied.first_trees : null), { exact: true })).toBeVisible();
+    if (copied.first_trees) await expect(tile.getByText(`${fmtInt(copied.first_trees)} 棵第一棵树里，${fmtInt(copied.copied)} 棵`)).toBeVisible();
+
+    const cohorts = funnel.cohorts[window];
+    const table = page.getByRole('region', { name: '按到达日' });
+    await expect(table.getByRole('row')).toHaveCount(cohorts.length + 1);
+    const newest = cohorts[cohorts.length - 1];
+    const counted = [newest.arrived, ...STEPS.map((k) => newest[k])].map(fmtInt).join('');
+    await expect(table.getByRole('row').nth(1)).toHaveText(`${newest.day}${counted}${newest.in_progress ? '进行中' : '已满 7 天'}`);
+  }
+
+  test('Debug mode shows the generator’s funnel, both paths, a group in progress and when recording started', async ({ page }) => {
+    await openDashboard(page, '/dashboard/funnel?debug=1');
+    await expect(banner(page)).toBeVisible();
+    await expectFunnelNumbers(page, '7d');
+    await expect(page.getByRole('region', { name: '按到达日' }).getByText('进行中', { exact: true }).first()).toBeVisible();
+
+    await page.goto('/dashboard/funnel?window=launch&debug=1');
+    await expectFunnelNumbers(page, 'launch');
+    await expect(page.getByText(`按到达日 · 上线以来（${shortDay(funnel.recording_start)} 开始记录）`)).toBeVisible();
+    await expect(page.getByRole('region', { name: '按到达日' }).getByText('已满 7 天').first()).toBeVisible();
+  });
+
+  test('without Debug mode the real reading path shows the same numbers, without the banner', async ({ page }) => {
+    const problems = watchForErrors(page);
+    for (const window of ['today', '7d', 'launch'] as const) {
+      await openDashboard(page, `/dashboard/funnel?window=${window}`);
+      await expect(banner(page)).toHaveCount(0);
+      await expectFunnelNumbers(page, window);
+    }
+    await page.goto('/dashboard');
+    const { arrived, signed_up: signedUp } = funnel.steps['7d'].all;
+    const row = page.getByRole('main').getByRole('link', { name: /新访客在哪一步掉了/ });
+    await expect(row).toContainText(`${fmtInt(arrived)}人到达首页（近 7 天）· 注册 ${fmtPct(arrived ? signedUp.people / arrived : null, 1)}`);
+    expect(problems).toEqual([]);
+  });
+
+  for (const [state, reason, what] of [['missing', '迁移未应用', 'not applied yet'], ['error', '读取失败', 'failing']] as const) {
+    test(`a function ${what} marks every step unreadable, never 0`, async ({ page }) => {
+      await failingReadings(page.context(), { funnel: state });
+      await openDashboard(page, '/dashboard/funnel');
+      const steps = page.getByRole('region', { name: '六步，从到达首页到礼物送到' });
+      await expect(steps.getByText('读不到', { exact: true })).toBeVisible();
+      await expect(steps.getByText(reason === '迁移未应用' ? /迁移未应用/ : /出错了/)).toBeVisible();
+      for (const anchor of ANCHORS) await expect(page.locator(`#${anchor} > span`).nth(3), anchor).toHaveText('—');
+      await expect(page.getByRole('region', { name: '按到达日' })).toHaveCount(0);
+      await page.goto('/dashboard');
+      await expect(page.getByRole('main').getByRole('link', { name: /新访客在哪一步掉了/ })).toContainText(`读不到（${reason}）`);
     });
   }
 });
