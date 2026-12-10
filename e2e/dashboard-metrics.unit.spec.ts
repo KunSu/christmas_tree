@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { computeView, parseWindow } from '../src/dashboard/metrics';
 import type {
   DashboardSnapshot,
+  DeliveredResult,
   DemoResult,
   GrowthMoreResult,
   HealthResult,
@@ -39,7 +40,7 @@ function snapshot(parts: Omit<Partial<DashboardSnapshot>, 'readings'> & { readin
     sitePhotoCount: 0,
     sizes: { state: 'ok', dbBytes: 0, storageBytes: 0 },
     eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 0 },
-    readings: { landing: { state: 'missing' }, demo: { state: 'missing' }, health: { state: 'missing' }, growth_more: { state: 'missing' }, ...readings },
+    readings: { landing: { state: 'missing' }, demo: { state: 'missing' }, health: { state: 'missing' }, growth_more: { state: 'missing' }, delivered: { state: 'missing' }, ...readings },
     ...rest,
   };
 }
@@ -895,5 +896,48 @@ test.describe('增长 beside the Delivered trees, from its reading function', ()
     expect(view(snapshot({ readings: { growth_more: { state: 'error' } } })).growthMore).toEqual({ state: 'unreadable', reason: '读取失败' });
     // The other function is unaffected.
     expect(view(withResult).landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+  });
+});
+
+test.describe('被送达的树, from its reading function', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 9 + i)).toISOString().slice(0, 10));
+  const delivered: DeliveredResult = {
+    recording_start: '2026-12-06',
+    delivered: { today: 2, '7d': 9, launch: 12 },
+    within_72h: { today: { trees: 0, delivered: 0 }, '7d': { trees: 8, delivered: 6 }, launch: { trees: 10, delivered: 7 } },
+    visitors_per_tree: { today: { trees: 2, median: 1.5 }, '7d': { trees: 9, median: 2 }, launch: { trees: 12, median: 3 } },
+    unseen_after_copy: { copied: 6, unseen: 2 },
+    delivered_daily: days.map((day) => ({ day, count: day < '2026-12-06' ? null : 1 })),
+  };
+  const withDelivered = snapshot({ readings: { delivered: { state: 'ok', result: delivered } } });
+
+  test('the window\'s newly Delivered trees, with today and the total beside them', () => {
+    expect(view(withDelivered, { window: '7d' }).delivered).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-06',
+      delivered: 9,
+      today: 2,
+      total: 12,
+      within72h: { trees: 8, delivered: 6, rate: 0.75 },
+      visitorsPerTree: { trees: 9, median: 2 },
+      unseenAfterCopy: { copied: 6, unseen: 2 },
+    });
+    expect(view(withDelivered, { window: 'launch' }).delivered).toMatchObject({ delivered: 12, total: 12, within72h: { rate: 0.7 } });
+  });
+
+  test('no Tree 72 hours old in the window: the rate is no number, not 0%', () => {
+    expect(view(withDelivered, { window: 'today' }).delivered).toMatchObject({ within72h: { trees: 0, delivered: 0, rate: null } });
+  });
+
+  test('the trend is the whole series whatever the window', () => {
+    const shown = view(withDelivered, { window: 'today' }).delivered;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.deliveredDaily).toHaveLength(365);
+    expect(shown.deliveredDaily[0]).toEqual({ day: '2025-12-09', count: null });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero', () => {
+    expect(view(snapshot({ readings: { delivered: { state: 'missing' } } })).delivered).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    expect(view(snapshot({ readings: { delivered: { state: 'error' } } })).delivered).toEqual({ state: 'unreadable', reason: '读取失败' });
   });
 });

@@ -207,12 +207,33 @@ export interface GrowthMoreResult {
   returning_owners: Windowed<{ eligible: number; returned: number }>;
 }
 
+/**
+ * `christmas_tree.dashboard_delivered(p_today, p_internal_ids)`: the north
+ * star, the growth group's first part. "At least 72 / 48 hours" is counted
+ * to 00:00 LA of today.
+ */
+export interface DeliveredResult {
+  /** First recorded LA day, YYYY-MM-DD. */
+  recording_start: string;
+  /** Trees first Delivered in the window, each once. */
+  delivered: Windowed<number>;
+  /** trees: made in the window at least 72 hours before today; delivered: of those, Delivered within 72 hours of being made. */
+  within_72h: Windowed<{ trees: number; delivered: number }>;
+  /** Of the Trees first Delivered in the window: how many, and the median of their non-Owner visitors (null without any). */
+  visitors_per_tree: Windowed<{ trees: number; median: number | null }>;
+  /** Now, not windowed: live Trees whose link was first copied at least 48 hours ago, and those of them nobody has opened. */
+  unseen_after_copy: { copied: number; unseen: number };
+  /** Newly Delivered trees per day. */
+  delivered_daily: SeriesDay[];
+}
+
 /** Every reading function's result, by Dashboard group. A new function adds its key here. */
 export interface ReadingResults {
   landing: LandingResult;
   demo: DemoResult;
   health: HealthResult;
   growth_more: GrowthMoreResult;
+  delivered: DeliveredResult;
 }
 
 export type ReadingKey = keyof ReadingResults;
@@ -435,6 +456,24 @@ export interface GrowthMoreView {
   returningOwners: { eligible: number; returned: number; rate: number | null };
 }
 
+export interface DeliveredView {
+  /** 'launch' (上线以来) starts here for these numbers. */
+  recordingStart: string;
+  /** Newly Delivered in the window. */
+  delivered: number;
+  /** Newly Delivered today, whatever the window. */
+  today: number;
+  /** Every Delivered tree since recording started, whatever the window. */
+  total: number;
+  /** rate = delivered / trees, null when no Tree made in the window is 72 hours old. */
+  within72h: { trees: number; delivered: number; rate: number | null };
+  visitorsPerTree: { trees: number; median: number | null };
+  /** 当前: not affected by the window. */
+  unseenAfterCopy: { copied: number; unseen: number };
+  /** The 365 LA days ending today, oldest first. Not affected by the window. */
+  deliveredDaily: SeriesDay[];
+}
+
 export interface DashboardView {
   window: WindowKey;
   /** ISO timestamp of `now`. */
@@ -504,4 +543,7 @@ export interface DashboardView {
 
   /** 增长 beside the Delivered trees, from `dashboard_growth_more()`. */
   growthMore: Readable<GrowthMoreView>;
+
+  /** 被送达的树 (the north star), from `dashboard_delivered()`. */
+  delivered: Readable<DeliveredView>;
 }

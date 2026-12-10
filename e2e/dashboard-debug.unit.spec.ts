@@ -215,3 +215,40 @@ test('the rest of the growth sample reads like the database would answer it', as
   const deletions = growth.deletions.launch;
   expect(Math.min(deletions.soft, deletions.permanent, deletions.purge, deletions.restored)).toBeGreaterThan(0);
 });
+
+test('the Delivered trees sample reads like the database would answer it', async () => {
+  const day = '2026-12-10';
+  const { readings } = await debugSnapshotFor(day);
+  if (readings.delivered.state !== 'ok' || readings.landing.state !== 'ok') throw new Error('no Delivered trees reading');
+  const delivered = readings.delivered.result;
+  // One recording start across the screens.
+  expect(delivered.recording_start).toBe(readings.landing.result.recording_start);
+  expect(delivered.delivered_daily).toHaveLength(365);
+  expect(delivered.delivered_daily.at(-1)?.day).toBe(day);
+
+  // Each Tree once, on its first delivery day: the windows add up from the series.
+  const sum = (from: string) => delivered.delivered_daily.filter((d) => d.day >= from).reduce((n, d) => n + (d.count ?? 0), 0);
+  expect(delivered.delivered.today).toBe(delivered.delivered_daily.at(-1)?.count);
+  expect(delivered.delivered['7d']).toBe(sum('2026-12-04'));
+  expect(delivered.delivered.launch).toBe(sum(delivered.recording_start));
+  expect(delivered.delivered['7d']).toBeGreaterThan(10);
+
+  // Made today is never 72 hours old; the numerator is a subset of its denominator.
+  expect(delivered.within_72h.today).toEqual({ trees: 0, delivered: 0 });
+  for (const w of ['today', '7d', 'launch'] as const) {
+    expect(delivered.within_72h[w].delivered, w).toBeLessThanOrEqual(delivered.within_72h[w].trees);
+    expect(delivered.visitors_per_tree[w].trees, w).toBe(delivered.delivered[w]);
+  }
+  expect(delivered.within_72h.launch.delivered).toBeGreaterThan(0);
+  expect(delivered.within_72h.launch.delivered).toBeLessThan(delivered.within_72h.launch.trees);
+  expect(delivered.visitors_per_tree.launch.median).toBeGreaterThanOrEqual(1);
+
+  // Some links went out and nobody has opened them yet.
+  const { copied, unseen } = delivered.unseen_after_copy;
+  expect(unseen).toBeGreaterThan(0);
+  expect(unseen).toBeLessThan(copied);
+
+  // A busy December a year ago.
+  const busiest = delivered.delivered_daily.reduce((a, b) => ((b.count ?? 0) > (a.count ?? 0) ? b : a));
+  expect(busiest.day.slice(5, 7)).toBe('12');
+});

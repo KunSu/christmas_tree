@@ -13,6 +13,7 @@
  */
 
 import type {
+  DeliveredResult,
   DemoResult,
   GrowthMoreResult,
   HealthResult,
@@ -30,6 +31,7 @@ export const READING_FUNCTIONS: { readonly [K in ReadingKey]: string } = {
   demo: 'dashboard_demo',
   health: 'dashboard_health',
   growth_more: 'dashboard_growth_more',
+  delivered: 'dashboard_delivered',
 };
 
 export const READING_KEYS = Object.keys(READING_FUNCTIONS) as ReadingKey[];
@@ -186,10 +188,22 @@ const isGrowthMore = shape<GrowthMoreResult>({
   returning_owners: windowed(shape<GrowthMoreResult['returning_owners']['today']>({ eligible: isCount, returned: isCount })),
 });
 
+const isMedian: Check = (v) => v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0);
+
+const isDelivered = shape<DeliveredResult>({
+  recording_start: isDay,
+  delivered: windowed(isCount),
+  within_72h: windowed(shape<DeliveredResult['within_72h']['today']>({ trees: isCount, delivered: isCount })),
+  visitors_per_tree: windowed(shape<DeliveredResult['visitors_per_tree']['today']>({ trees: isCount, median: isMedian })),
+  unseen_after_copy: shape<DeliveredResult['unseen_after_copy']>({ copied: isCount, unseen: isCount }),
+  delivered_daily: isSeries,
+});
+
 /** A document of the wrong shape is a failed read, never a partial one. */
 export const READING_CHECKS: { readonly [K in ReadingKey]: (doc: unknown) => doc is ReadingResults[K] } = {
   landing: (doc): doc is LandingResult => isLanding(doc),
   demo: (doc): doc is DemoResult => isDemo(doc),
   health: (doc): doc is HealthResult => isHealth(doc),
   growth_more: (doc): doc is GrowthMoreResult => isGrowthMore(doc),
+  delivered: (doc): doc is DeliveredResult => isDelivered(doc),
 };

@@ -1,8 +1,9 @@
 import 'server-only';
 import { EVENTS, type EventKey } from './catalog';
-import { addDays, laDay } from './metrics';
+import { addDays, laDay, median } from './metrics';
 import type {
   DashboardSnapshot,
+  DeliveredResult,
   DemoResult,
   EventsSummaryReading,
   GrowthMoreResult,
@@ -665,13 +666,68 @@ function growthMoreOf(today: string): GrowthMoreResult {
 }
 
 /**
+ * 被送达的树: a sample year of Trees, as their Events would have them (made,
+ * link first copied, first opened by someone other than the Owner, how many
+ * people opened it, deleted since), counted the way `dashboard_delivered()`
+ * counts. Most links go out within a day and most are opened soon after;
+ * some never are. A first view is cut to the hour, as tree views are stored,
+ * and anything after 01:00 today has not happened yet.
+ */
+function deliveredOf(today: string): DeliveredResult {
+  const rng = streamFor(today, 'delivered');
+  const cutoff = cutoffOf(today);
+  const todayStart = laInstant(today, 0);
+  const start = debugRecordingStart(today);
+  const trees: { madeAt: number; madeDay: string; copiedAt: number | null; deliveredAt: number | null; visitors: number; deleted: boolean }[] = [];
+  for (const day of yearOf(today)) {
+    if (day < start) continue;
+    for (let k = Math.round(countOn(rng, day, 1.6) * (day === today ? 1 / 24 : 1)); k > 0; k--) {
+      const madeAt = timeOn(rng, day, today);
+      const copiedAt = rng() < 0.7 ? madeAt + (0.1 + rng() ** 2 * 40) * HOUR : null;
+      // Opened after the link went out (or, without a copy, shared some other way).
+      const opened = copiedAt !== null ? rng() < 0.82 : rng() < 0.15;
+      const openedAt = opened ? (copiedAt ?? madeAt) + (0.2 + rng() ** 3 * 150) * HOUR : null;
+      const deliveredAt = openedAt === null ? null : Math.floor(openedAt / HOUR) * HOUR;
+      trees.push({
+        madeAt,
+        madeDay: day,
+        copiedAt: copiedAt !== null && copiedAt <= cutoff ? copiedAt : null,
+        deliveredAt: deliveredAt !== null && deliveredAt <= cutoff ? deliveredAt : null,
+        visitors: 1 + Math.floor(rng() ** 2.5 * 9),
+        deleted: rng() < 0.06,
+      });
+    }
+  }
+
+  const delivered = trees.filter((t) => t.deliveredAt !== null).map((t) => ({ ...t, day: laDay(new Date(t.deliveredAt!)) }));
+  const perDay = new Map<string, number>();
+  for (const t of delivered) perDay.set(t.day, (perDay.get(t.day) ?? 0) + 1);
+  const cohort = trees.filter((t) => t.madeAt + 72 * HOUR <= todayStart);
+  const copied = trees.filter((t) => !t.deleted && t.copiedAt !== null && t.copiedAt + 48 * HOUR <= todayStart);
+  return {
+    recording_start: start,
+    delivered: perWindow(today, (inWindow) => delivered.filter((t) => inWindow(t.day)).length),
+    within_72h: perWindow(today, (inWindow) => {
+      const made = cohort.filter((t) => inWindow(t.madeDay));
+      return { trees: made.length, delivered: made.filter((t) => t.deliveredAt !== null && t.deliveredAt <= t.madeAt + 72 * HOUR).length };
+    }),
+    visitors_per_tree: perWindow(today, (inWindow) => {
+      const shown = delivered.filter((t) => inWindow(t.day));
+      return { trees: shown.length, median: median(shown.map((t) => t.visitors)) };
+    }),
+    unseen_after_copy: { copied: copied.length, unseen: copied.filter((t) => t.deliveredAt === null).length },
+    delivered_daily: seriesOf(today, (day) => perDay.get(day) ?? 0),
+  };
+}
+
+/**
  * Every reading function's result for one LA day, as the database would
  * answer it: what Debug mode shows, and what the test-only fetch hook answers
  * the real reading path with (e2e/fixtures/dashboard.ts).
  */
 export function debugReadings(today: string): ReadingResults {
   const landing = landingRowsOf(today);
-  return { landing: landingOf(today, landing), demo: demoOf(today, landing), health: healthOf(today), growth_more: growthMoreOf(today) };
+  return { landing: landingOf(today, landing), demo: demoOf(today, landing), health: healthOf(today), growth_more: growthMoreOf(today), delivered: deliveredOf(today) };
 }
 
 // ---------------------------------------------------------------- the snapshot

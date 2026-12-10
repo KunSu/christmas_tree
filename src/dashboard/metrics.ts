@@ -9,6 +9,8 @@ import type {
   DashboardSnapshot,
   DashboardView,
   DayCount,
+  DeliveredResult,
+  DeliveredView,
   DemoResult,
   DemoView,
   GrowthMoreResult,
@@ -108,7 +110,7 @@ function countedData(snapshot: DashboardSnapshot, internalIds: readonly string[]
   return { users, trees, photos };
 }
 
-function median(values: number[]): number | null {
+export function median(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
@@ -518,6 +520,20 @@ function growthMoreOf(result: GrowthMoreResult, window: WindowKey): GrowthMoreVi
   };
 }
 
+function deliveredOf(result: DeliveredResult, window: WindowKey): DeliveredView {
+  const within = result.within_72h[window];
+  return {
+    recordingStart: result.recording_start,
+    delivered: result.delivered[window],
+    today: result.delivered.today,
+    total: result.delivered.launch,
+    within72h: { trees: within.trees, delivered: within.delivered, rate: rateOf(within.delivered, within.trees) },
+    visitorsPerTree: result.visitors_per_tree[window],
+    unseenAfterCopy: result.unseen_after_copy,
+    deliveredDaily: result.delivered_daily,
+  };
+}
+
 // ---------------------------------------------------------------- view
 
 const STATUS_RANK: Record<Status, number> = { none: 0, warn: 1, alert: 2 };
@@ -589,5 +605,6 @@ export function computeView(
     demo: readableOf(snapshot.readings.demo, (r) => demoOf(r, window)),
     healthEvents,
     growthMore: readableOf(snapshot.readings.growth_more, (r) => growthMoreOf(r, window)),
+    delivered: readableOf(snapshot.readings.delivered, (r) => deliveredOf(r, window)),
   };
 }
