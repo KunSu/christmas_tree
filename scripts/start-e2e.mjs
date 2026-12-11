@@ -22,6 +22,8 @@ function hashInputs() {
     }
   };
   INPUTS.forEach(add);
+  // NEXT_PUBLIC_ values are baked into the build: a switch between local and live Supabase rebuilds.
+  hash.update(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '');
   return hash.digest('hex');
 }
 
