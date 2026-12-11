@@ -9,7 +9,10 @@
     "lint": "eslint",
     "test:e2e": "playwright test",
     "check:prod-build": "next build && node scripts/check-prod-build.mjs",
-    "test:unit": "playwright test --project=unit"
+    "test:unit": "playwright test --project=unit",
+    "test:changed": "node scripts/test-changed.mjs",
+    "db:local": "supabase start && supabase db reset",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@jsquash/webp": "^1.5.0",

@@ -1,0 +1,48 @@
+name: CI
+
+# Types, lint and the unit project on every pull request. The browser suites
+# (desktop-chromium, iphone-webkit) stay local: tree pages render on a real GPU
+# and the runners have none.
+on:
+  pull_request:
+  push:
+    branches: ["master"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+
+  unit:
+    runs-on: ubuntu-latest
+    env:
+      CI: "1"
+      E2E_SUPABASE: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: npm ci
+      # The local stack from supabase/migrations; never the live project.
+      - run: supabase start
+      - run: npm run test:unit
