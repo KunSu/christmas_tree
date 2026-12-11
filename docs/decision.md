@@ -53,6 +53,7 @@ Today / 7 days / since launch (2026-12-06), in LA calendar days, change flow num
 
 ### Real vs. pending metrics in PR 1
 Real from existing tables: A1, A2, A3, N3, N4, N13, and funnel steps 3–5 as a lower bound (photos and trees are hard-deleted). Everything else shows "待接入".
+Superseded in PR 4: the whole funnel, steps 1–6, comes from Events (see "The funnel from Events" below); the table-based lower bound is gone.
 
 ### Attention rules
 Capacity ≥80% yellow, ≥100% red. Any US person on the Wish list → yellow. Unreadable sizes → yellow. Empty-tree rate is never coloured.
@@ -87,6 +88,24 @@ Why accepted: the site-wide limits bound how many guesses all callers together g
 ### Database-trigger Events outside all limits (accepted residual)
 Events the database writes itself (Tree and photo triggers, through the writes the site already limits) skip the per-minute limits and the daily cap.
 Why accepted: they come only from writes that have limits of their own (3 Trees per Owner, 20 photos per Tree, 1500 photos site-wide), and turning them away would lose the facts the funnel counts.
+
+## Dashboard metrics (PR 4, 2026-12-10)
+
+### The funnel from Events
+All six steps come from Events. The group is the signed-out Visitor IDs whose first landing view in the window falls on that LA day; each later step counts within 7 days of arriving and after the step before: a sign-in click, an ok `auth_result` with `is_new_user` on the same Visitor ID, that account's first Tree, that Tree's first photo, that Tree's first delivery. "Through the Demo tree" is last touch, inferred (landing views carry no source): a landing view comes from the Demo tree when the same visitor clicked "Make your own tree" on the Demo tree (not on the not-found or deleted page) earlier on the same LA day and it is the first landing view after that click; someone who clicks sign in takes the source of their last landing view at or before that click, everyone else that of their arriving landing view; the rest are "straight". That button leads back to the landing page, so the usual way is landing → Demo tree → "Make your own tree" → landing → sign in, and "before arriving" left the Demo path near zero (Kun, 2026-12-10); a click with no lower bound let a Demo tree visit weeks earlier claim a later visit, so it is bounded to the same day (Kun, 2026-12-11). Residual: with several tabs the first landing view after the click may not be the one signed in from, and a Demo tree click that day that did not lead to that view still counts. A Tree first opened while it was still empty is not delivered in the funnel; a delivery in the same hour as the photo counts (tree views are cut to the hour). This replaces PR 1's table-based lower bound for steps 3–5.
+Why: only Events tie the later steps to the people who arrived; the tables cannot, and photos and Trees are hard-deleted.
+
+### Debug mode's recording start
+Debug mode's sample starts recording 300 days before the day it is made for, the same day on every screen.
+Why: the spec asks Debug mode to show the gap before recording started; with the start on the first day of the 365-day trend, no Event trend would ever draw 未记录. The cost: before late December the sample's Event trends show no Christmas peak (last year's is before the start); the Wish list and the table-based numbers keep the whole year.
+
+### Server errors on other routes
+A server error on a route other than the four recorded templates (`/`, `/auth/callback`, `/start`, `/t/[slug]`) is recorded as `server_error` with `route: 'other'` and its error type, never with its path, message or anything of the request (Kun, 2026-12-11; migration `20261210070000`). The health group's "other" row counts `route = 'other'`; a server error stored without a route (only a malformed write) counts in "all" and the trend, in no row.
+Why: before, they were dropped, so a failure on any other page (Your trees, the Dashboard, `/api/sync`) never showed up; the spec asks that any unforeseen failure lands somewhere.
+
+### The Demo tree's Owner
+The Demo tree's Owner, left out of every count, is any account that owns a Tree whose slug is not 10 characters long (`_dashboard_excluded_accounts`): `create_tree` makes every slug 10 characters, the import script names its Trees itself (Kun kept this rule, 2026-12-11).
+Residual (accepted): an imported Tree with a 10-character slug, on an account that owns no Tree with a slug of another length, is counted like anyone's.
 
 ## Not on the Dashboard (metrics doc §never)
 

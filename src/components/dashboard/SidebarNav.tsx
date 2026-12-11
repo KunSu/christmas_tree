@@ -5,7 +5,8 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { GROUPS, metricsOf, type GroupDef, type MetricKey } from '../../dashboard/catalog';
 import type { Status } from '../../dashboard/types';
-import { groupHref, windowQuery } from './href';
+import { isDebugParam } from '../../dashboard/route';
+import { dashboardQuery, groupHref } from './href';
 import Icon from './Icon';
 
 /** Section labels above groups, as in the prototype: what you asked for, health and growth, background. */
@@ -33,7 +34,8 @@ export default function SidebarNav({
   onNavigate: () => void;
 }) {
   const pathname = usePathname();
-  const query = windowQuery(useSearchParams().get('window'));
+  const searchParams = useSearchParams();
+  const query = dashboardQuery({ window: searchParams.get('window'), debug: isDebugParam(searchParams.get('debug')) });
   const current = GROUPS.find((g) => groupHref(g.slug) === pathname)?.key;
 
   return (

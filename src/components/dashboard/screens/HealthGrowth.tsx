@@ -5,6 +5,9 @@ import { fmtAmount, fmtBytes, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import Icon from '../Icon';
 import MetricCard from '../MetricCard';
 import { Tier } from '../Screen';
+import DeliveredCards from './Delivered';
+import GrowthMore from './GrowthMore';
+import HealthEvents from './HealthEvents';
 
 interface Props {
   view: DashboardView;
@@ -12,7 +15,7 @@ interface Props {
   query: string;
 }
 
-/** 健康: capacity from the tables today; the rest waits for events. */
+/** 健康: capacity from the tables; the rest from `dashboard_health()`. */
 export function Health({ view, windowLabel, query }: Props) {
   return (
     <>
@@ -21,18 +24,18 @@ export function Health({ view, windowLabel, query }: Props) {
           <Capacity items={view.health.capacity} egressUrl={view.health.egressUrl} />
         </MetricCard>
       </div>
-      <Rest group="health" done={['capacity']} view={view} windowLabel={windowLabel} query={query} />
+      <HealthEvents view={view} windowLabel={windowLabel} query={query} />
     </>
   );
 }
 
-/** 增长: the empty-tree rate and ceilings from the tables; the rest waits for events. */
+/** 增长: the north star (DeliveredCards), 3D, PIN, deletes and returning Owners (GrowthMore) from Events; the empty-tree rate and ceilings from the tables. */
 export function Growth({ view, windowLabel, query }: Props) {
   const { emptyTrees, ceilings } = view.health;
   return (
     <>
       <div className="mt-6 grid gap-3.5 lg:grid-cols-2">
-        <MetricCard metric={METRIC_BY_KEY.deliveredTrees} windowLabel={windowLabel} query={query} />
+        <DeliveredCards view={view} windowLabel={windowLabel} query={query} />
         <MetricCard metric={METRIC_BY_KEY.emptyTreeRate} windowLabel={windowLabel} query={query}>
           <p className="text-[40px] leading-none font-semibold tracking-tight">{fmtPct(emptyTrees.rate)}</p>
           <p className="mt-1.5 text-[12px] text-db-mfg">
@@ -56,7 +59,14 @@ export function Growth({ view, windowLabel, query }: Props) {
           </dl>
         </MetricCard>
       </div>
-      <Rest group="growth" done={['deliveredTrees', 'emptyTreeRate', 'ceilings']} view={view} windowLabel={windowLabel} query={query} />
+      <GrowthMore view={view} windowLabel={windowLabel} query={query} />
+      <Rest
+        group="growth"
+        done={['deliveredTrees', 'visitorsPerDeliveredTree', 'emptyTreeRate', 'ceilings', 'sceneLoadFailures', 'pinFriction', 'deletionSignals', 'returningOwners']}
+        view={view}
+        windowLabel={windowLabel}
+        query={query}
+      />
     </>
   );
 }
@@ -155,23 +165,5 @@ function Rest({
         ))}
       </div>
     </Tier>
-  );
-}
-
-/** 首页 and 示例树: everything waits for its numbers to be computed from the Events (PR 4). */
-export function PendingGroup({ group, view, windowLabel, query }: Props & { group: 'landing' | 'demo' }) {
-  const metrics = metricsOf(group).sort((a, b) => Number(b.focus) - Number(a.focus));
-  return (
-    <>
-      <p className="mt-6 flex items-start gap-2 rounded-xl border border-dashed border-db-line2 px-4 py-3 text-[12.5px] text-db-mfg">
-        <Icon name="info" className="mt-0.5 size-4" />
-        这一组的数要按页面访问和点击的记录来算。记录已经开始（见记录接入），但这些数还没按记录算出来，所以现在全部是待接入，不放假数。
-      </p>
-      <div className="mt-3.5 grid gap-3.5 md:grid-cols-2">
-        {metrics.map((m) => (
-          <MetricCard key={m.key} metric={m} status={view.statuses[m.key]} windowLabel={windowLabel} query={query} />
-        ))}
-      </div>
-    </>
   );
 }

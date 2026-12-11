@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { dashboardOwnerIds, mayOpenDashboard } from './dashboard/access';
-import { DASHBOARD_OPEN_HEADER } from './dashboard/route';
+import { DASHBOARD_DEBUG_HEADER, DASHBOARD_OPEN_HEADER, DEBUG_PARAM, isDebugParam } from './dashboard/route';
 import { eventsMode } from './events/mode';
 import { VISITOR_COOKIE, newVisitorCookie } from './events/visitorId';
 import { updateSession, type Respond } from './lib/supabase/proxy';
@@ -68,18 +68,21 @@ const carryOn: Respond = (request) => NextResponse.next({ request });
 
 const openDashboard: Respond = (request) => {
   request.headers.set(DASHBOARD_OPEN_HEADER, '1');
+  // Debug mode is read only here, for a request already let in.
+  if (isDebugParam(request.nextUrl.searchParams.get(DEBUG_PARAM))) request.headers.set(DASHBOARD_DEBUG_HEADER, '1');
   const response = NextResponse.next({ request });
   for (const [key, value] of Object.entries(DASHBOARD_HEADERS)) response.headers.set(key, value);
   return response;
 };
 
 export async function proxy(request: NextRequest) {
-  // Whatever a browser sends in its place, the Dashboard's switch is this
+  // Whatever a browser sends in their place, the Dashboard's switches are this
   // proxy's alone: gone from every request, on every path and host, before
   // anything else. Every branch below that lets the request on passes this
   // cleaned `request` along (a bare NextResponse.next() would forward the
   // browser's headers as they came).
   request.headers.delete(DASHBOARD_OPEN_HEADER);
+  request.headers.delete(DASHBOARD_DEBUG_HEADER);
 
   const host = hostOf(request.headers.get('host'));
   const { pathname, search } = request.nextUrl;

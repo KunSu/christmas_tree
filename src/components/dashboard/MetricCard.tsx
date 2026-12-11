@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { EVENTS, GROUPS, type EventKey, type MetricDef } from '../../dashboard/catalog';
-import type { Status } from '../../dashboard/types';
+import type { Status, UnreadableReason } from '../../dashboard/types';
 import { DataStateBadge, FocusBadge, ScopeBadge, StatusMark } from './Badges';
 import { definitionAnchor, groupHref } from './href';
 import MetricHelp from './MetricHelp';
@@ -19,6 +19,7 @@ export default function MetricCard({
   windowLabel,
   query,
   className = '',
+  unreadable,
   children,
 }: {
   metric: MetricDef;
@@ -28,6 +29,8 @@ export default function MetricCard({
   /** `?window=…` to carry on links. */
   query: string;
   className?: string;
+  /** Set when the metric's reading function cannot be read: the card says so instead of a number. */
+  unreadable?: UnreadableReason;
   children?: React.ReactNode;
 }) {
   const groupSlug = SLUG_BY_GROUP.get(metric.group) ?? '';
@@ -58,8 +61,28 @@ export default function MetricCard({
           <DataStateBadge state={metric.dataState} />
         </span>
       </header>
-      {metric.dataState === 'pending' ? <PendingBody waitsFor={metric.waitsFor} query={query} /> : children}
+      {metric.dataState === 'pending' ? (
+        <PendingBody waitsFor={metric.waitsFor} query={query} />
+      ) : unreadable ? (
+        <UnreadableBody reason={unreadable} />
+      ) : (
+        children
+      )}
     </section>
+  );
+}
+
+/** What a metric shows when its reading function cannot be read: never a 0. */
+export function UnreadableBody({ reason }: { reason: UnreadableReason }) {
+  return (
+    <div>
+      <p className="text-[22px] leading-tight font-semibold text-db-mfg2">读不到</p>
+      <p className="mt-1.5 text-[12px] text-db-mfg">
+        {reason === '迁移未应用'
+          ? '算这个数的数据库函数还没部署（迁移未应用），所以没有数，不是 0。'
+          : '这次读这个数时出错了，所以没有数，不是 0。'}
+      </p>
+    </div>
   );
 }
 

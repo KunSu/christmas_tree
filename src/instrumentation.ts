@@ -1,9 +1,9 @@
 import type { Instrumentation } from 'next';
 
 /**
- * Next's server-error hook: errors on the landing page, the sign-in
- * callback, the start page and Tree pages become one server_error Event each,
- * by route template and error type (src/events/requestError.ts). The fixture
+ * Next's server-error hook: every server error becomes one server_error
+ * Event, by route template (the landing page, the sign-in callback, the start
+ * page, Tree pages, else 'other') and error type (src/events/requestError.ts). The fixture
  * build loads `src/instrumentation.e2e.ts` instead, which re-exports this.
  * Never throws; on the edge runtime it does nothing.
  */

@@ -1,7 +1,7 @@
 import type { Instrumentation } from 'next';
 import { recordServerEvent } from './server';
 
-/** The routes whose server errors are recorded, as templates (never a real path). */
+/** The routes whose server errors are recorded by template; every other route is recorded as 'other' (never a real path). */
 const RECORDED_ROUTES = new Set(['/', '/auth/callback', '/start', '/t/[slug]']);
 /** The contract's pattern for error_type: a short class name. */
 const CLASS_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
@@ -30,14 +30,15 @@ function errorType(error: unknown): string {
 }
 
 /**
- * The server_error properties for an error on `routePath`, or null when that
- * route is not one of the four recorded. Never reads the message, the URL,
- * the path or the slug.
+ * The server_error properties for an error on `routePath`: one of the four
+ * route templates, else 'other'; null when `routePath` is not an address.
+ * Never reads the message, the URL, the path or the slug, and never passes
+ * on a route outside the four.
  */
 export function serverErrorProps(error: unknown, routePath: string): { route: string; error_type: string } | null {
   if (typeof routePath !== 'string' || !routePath.startsWith('/')) return null;
-  const route = routeTemplate(routePath);
-  if (!RECORDED_ROUTES.has(route)) return null;
+  const template = routeTemplate(routePath);
+  const route = RECORDED_ROUTES.has(template) ? template : 'other';
   return { route, error_type: errorType(error) };
 }
 
@@ -47,7 +48,7 @@ const seen = new WeakSet<object>();
 type RequestErrorArgs = Parameters<Instrumentation.onRequestError>;
 
 /**
- * Records one server_error per error on a recorded route. `request` is never
+ * Records one server_error per error. `request` is never
  * read (it carries the URL). Never throws: a failure to record is dropped.
  */
 export async function reportRequestError(

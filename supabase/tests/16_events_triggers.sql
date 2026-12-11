@@ -13,6 +13,17 @@ begin;
 insert into auth.users (id, email, aud, role) values
   (:user_t, 'e2e-owner-sqltest-0001@example.com', 'authenticated', 'authenticated');
 
+-- The live project keeps recording while this runs, the automated tests'
+-- Owners' Tree Events included: `tests.mine` is this file's Events, those after
+-- the newest one seen here that belong to its own accounts (the fixed ids
+-- below, aaaaaaaa-0000-4000-a000-… and the like) or, without an account, were
+-- stamped with this transaction's now().
+select coalesce(max(id), 0) as first_event from christmas_tree.events \gset
+create view tests.mine as
+  select * from christmas_tree.events
+   where id > :first_event
+     and (user_id::text ~ '^([0-9a-f])\1{7}-0000-4000-a000-' or (user_id is null and ts = now()));
+
 -- The database-written Events of one Tree, oldest first.
 create function tests.db_events(tree uuid)
 returns table (name text, mode text, user_id uuid, is_test boolean)
@@ -187,7 +198,7 @@ select tests.ok('a tree in the Trash that goes with the account: soft, then acco
 select tests.ok('a claimed tree that goes with the account: account, not permanent',
   tests.names(:'e_claimed') = array['tree_created', 'tree_deleted:account']);
 select tests.ok('the account Events keep the Owner''s user id, untagged',
-  (select bool_and(user_id = :user_e and not is_test) from christmas_tree.events where source = 'db' and props->>'mode' = 'account'));
+  (select bool_and(user_id = :user_e and not is_test) from tests.mine where source = 'db' and props->>'mode' = 'account'));
 
 select tests.affects('deleting the tests'' Owner T', $$delete from auth.users where id = 'cccccccc-0000-4000-a000-00000000000c'$$, 1);
 select tests.ok('a tests'' Owner''s account Event is still tagged test, from the tree''s own Events',
@@ -195,17 +206,26 @@ select tests.ok('a tests'' Owner''s account Event is still tagged test, from the
   and (select bool_and(is_test and user_id = :user_t) from tests.db_events(:'t1_id')));
 
 -- Not through log_event and not counted by the limits: a full minute and a full day change nothing.
+-- The site-wide counters of this minute and this day (log_event counts to this transaction's
+-- now()) are set full, over the live project's if it has them; the turned-away days are
+-- compared with what they were.
+select coalesce(jsonb_object_agg(day || ' ' || reason, count), '{}') as turned_away_before
+  from christmas_tree.events_turned_away \gset
 insert into christmas_tree.events_rate (key, window_start, count) values
   ('*', date_trunc('minute', now()), 5000),
-  ('*day', date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles', 200000);
+  ('*day', date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles', 200000)
+on conflict (key, window_start) do update set count = excluded.count;
 :as_a
 select tests.lives('A creates a tree while the site-wide limit is full', $$select christmas_tree.create_tree('Busy')$$);
 :as_admin
 select id as busy_id from christmas_tree.trees where name = 'Busy' and owner_id = :user_a \gset
 select tests.ok('tree_created is written anyway', tests.names(:'busy_id') = array['tree_created']);
 select tests.ok('and the limits did not count it or turn anything away',
-  (select count(*) = 2 and sum(count) = 205000 from christmas_tree.events_rate)
-  and not exists (select 1 from christmas_tree.events_turned_away));
+  (select count(*) = 2 and sum(count) = 205000 from christmas_tree.events_rate
+    where (key = '*' and window_start = date_trunc('minute', now()))
+       or (key = '*day' and window_start = date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles'))
+  and (select coalesce(jsonb_object_agg(day || ' ' || reason, count), '{}') from christmas_tree.events_turned_away)
+      = :'turned_away_before'::jsonb);
 
 -- Every database Event carries only the contract's columns.
 select tests.ok('every database Event: source db, tree id and user id, nothing of a visitor or a request',
@@ -219,8 +239,8 @@ select tests.ok('every database Event: source db, tree id and user id, nothing o
                      when 'photo_added' then props = '{}'
                      when 'tree_restored' then props = '{}'
                      else false end)
-     from christmas_tree.events where source = 'db')
-  and not exists (select 1 from christmas_tree.events where source <> 'db'));
+     from tests.mine where source = 'db')
+  and not exists (select 1 from tests.mine where source <> 'db'));
 
 -- Recording never blocks the Owner: a failing insert into events is swallowed.
 alter table christmas_tree.events add constraint test_refuse_db check (source <> 'db') not valid;

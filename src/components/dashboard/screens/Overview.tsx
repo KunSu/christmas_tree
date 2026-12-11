@@ -2,12 +2,12 @@ import Link from 'next/link';
 import { EVENTS, GROUPS, METRICS, METRIC_BY_KEY, type GroupKey } from '../../../dashboard/catalog';
 import type { DashboardView } from '../../../dashboard/types';
 import { DataStateBadge, StatusMark } from '../Badges';
-import { fmtCapacityPct, fmtInt, fmtPct } from '../format';
+import { eventWindowLabel, fmtCapacityPct, fmtInt, fmtPct } from '../format';
 import { definitionAnchor, groupHref } from '../href';
 import Icon from '../Icon';
-import { PendingBody } from '../MetricCard';
 import MetricHelp from '../MetricHelp';
 import { Tier } from '../Screen';
+import { NorthStarBody } from './Delivered';
 
 /** 概览: the north star, what is red or yellow, and one row into each group. */
 export default function Overview({ view, windowLabel, query }: { view: DashboardView; windowLabel: string; query: string }) {
@@ -41,7 +41,7 @@ export default function Overview({ view, windowLabel, query }: { view: Dashboard
           <p className="mb-3 text-[12.5px] text-db-mfg">
             一棵树被不是 Owner 的人真正打开过，礼物才算送到。这是整个看板最重要的数。
           </p>
-          <PendingBody waitsFor={north.waitsFor} query={query} />
+          <NorthStarBody view={view} />
         </section>
 
         <section aria-labelledby="attention-title" className="rounded-xl border border-db-line bg-db-card px-4 py-3.5 shadow-db">
@@ -173,13 +173,37 @@ function headline(key: GroupKey, view: DashboardView, windowLabel: string): Head
         status: statusOf(key),
       };
     }
-    case 'funnel':
+    case 'landing': {
+      const { landing } = view;
+      if (landing.state === 'unreadable') return { value: null, caption: `读不到（${landing.reason}）`, state: 'ready', status: statusOf(key) };
       return {
-        value: fmtInt(view.funnel.totals.signedUp),
-        caption: `人注册（${windowLabel}）· 建树 ${fmtPct(ratio(view.funnel.totals.madeFirstTree, view.funnel.totals.signedUp))}`,
+        value: fmtInt(landing.visitors.signedOut),
+        caption: `位未登录访客（${eventWindowLabel(view.window, landing.recordingStart)}）· 登录点击率 ${fmtPct(landing.signInRate.rate, 1)}`,
         state: 'ready',
         status: statusOf(key),
       };
+    }
+    case 'demo': {
+      const { demo } = view;
+      if (demo.state === 'unreadable') return { value: null, caption: `读不到（${demo.reason}）`, state: 'ready', status: statusOf(key) };
+      return {
+        value: fmtInt(demo.visitors.all),
+        caption: `位示例树访客（${eventWindowLabel(view.window, demo.recordingStart)}）· 点击率 ${fmtPct(demo.makeOwnRate.rate, 1)}`,
+        state: 'ready',
+        status: statusOf(key),
+      };
+    }
+    case 'funnel': {
+      const { funnel } = view;
+      if (funnel.state === 'unreadable') return { value: null, caption: `读不到（${funnel.reason}）`, state: 'ready', status: statusOf(key) };
+      const [arrived, , signedUp] = funnel.paths.all;
+      return {
+        value: fmtInt(arrived.people),
+        caption: `人到达首页（${eventWindowLabel(view.window, funnel.recordingStart)}）· 注册 ${fmtPct(ratio(signedUp.people, arrived.people), 1)}`,
+        state: 'ready',
+        status: statusOf(key),
+      };
+    }
     case 'health': {
       const readable = view.health.capacity.filter((c) => c.ratio !== null);
       const top = readable.reduce<(typeof readable)[number] | null>((max, c) => (max === null || c.ratio! > max.ratio! ? c : max), null);

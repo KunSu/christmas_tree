@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { DayCount } from '../../dashboard/types';
+import type { SeriesDay } from '../../dashboard/types';
 import { fmtInt, shortDay } from './format';
 
 const RANGES = [
@@ -22,37 +22,52 @@ function niceMax(v: number): number {
 }
 
 /**
- * Daily Wish list joins: single-series bars in the accent colour over the
- * 365 LA days ending today, zoomable. Days before launch are hatched, the
- * launch day is marked, the current window has a light band, and each bar
- * shows its date and count on hover or arrow keys. A data table carries the
- * same numbers without hovering.
+ * One count per LA day: single-series bars in the accent colour over the 365
+ * LA days ending today, zoomable. The days before the series starts (launch,
+ * or the day recording started) are a hatched gap labelled as such, never
+ * bars of 0; the start day is marked, the current window has a light band,
+ * and each bar shows its date and count on hover or arrow keys. A data table
+ * carries the same numbers without hovering. Used by every daily trend.
  */
-export default function DailyJoinsChart({
+export default function DailyChart({
   daily,
-  launchDay,
+  startDay,
   windowFrom,
   windowLabel,
+  title = '每日新增',
   unit = '人',
+  startLabel = '上线',
+  beforeLabel = '上线前',
+  column = '新增',
 }: {
-  /** Oldest first, ending today. */
-  daily: readonly DayCount[];
-  launchDay: string;
+  /** Oldest first, ending today; a null count is a day not recorded. */
+  daily: readonly SeriesDay[];
+  /** The first day with data: launch, or the day recording started. */
+  startDay: string;
   /** First LA day of the current window. */
   windowFrom: string;
   windowLabel: string;
+  /** What is counted per day, e.g. 每日新增, 每日未登录访客. */
+  title?: string;
   unit?: string;
+  /** The start marker's word, after its date: 上线, 开始记录. */
+  startLabel?: string;
+  /** The days before the start: 上线前, 未记录. */
+  beforeLabel?: string;
+  /** The data table's count column. */
+  column?: string;
 }) {
   const [range, setRange] = useState<number>(14);
   const [active, setActive] = useState<number | null>(null);
 
   const visible = daily.slice(-range);
   const n = visible.length;
-  const max = niceMax(visible.reduce((m, d) => Math.max(m, d.count), 0));
+  const max = niceMax(visible.reduce((m, d) => Math.max(m, d.count ?? 0), 0));
   const ticks = max % 2 === 0 && max > 1 ? [max, max / 2, 0] : [max, 0];
-  const launchIndex = visible.findIndex((d) => d.day >= launchDay);
+  const launchIndex = visible.findIndex((d) => d.day >= startDay);
   const preLaunch = launchIndex === -1 ? n : launchIndex;
-  const launchVisible = launchIndex >= 0 && visible[launchIndex].day === launchDay;
+  // Not on the first visible day: there the x axis already names it, and the label would sit on the caption.
+  const launchVisible = launchIndex > 0 && visible[launchIndex].day === startDay;
   const bandStart = visible.findIndex((d) => d.day >= windowFrom);
   const pct = (i: number) => `${(i / Math.max(1, n)) * 100}%`;
   const dense = n > 120;
@@ -68,7 +83,7 @@ export default function DailyJoinsChart({
     <div>
       <div className="mt-1 mb-2 flex flex-wrap items-center justify-between gap-2.5 text-[12px] text-db-mfg">
         <span>
-          每日 · 过去 365 天 · 浅底 = {windowLabel}，浅柱 = 今天还没过完
+          {title} · 过去 365 天 · 浅底 = {windowLabel}，浅柱 = 今天还没过完
         </span>
         <div role="group" aria-label="图表范围" className="inline-flex gap-0.5 rounded-lg border border-db-line bg-db-hover p-0.5">
           {RANGES.map((r) => (
@@ -103,7 +118,7 @@ export default function DailyJoinsChart({
 
         <div
           role="img"
-          aria-label={`每日新增${unit}数柱状图，最近 ${n} 天，用左右方向键逐日查看`}
+          aria-label={`${title}${unit}数柱状图，最近 ${n} 天，用左右方向键逐日查看`}
           tabIndex={0}
           className="relative cursor-crosshair touch-none rounded-sm"
           style={{ height: PLOT_HEIGHT }}
@@ -148,7 +163,7 @@ export default function DailyJoinsChart({
             />
           ) : null}
 
-          {/* before launch */}
+          {/* before the start: not a 0, a gap */}
           {preLaunch > 0 ? (
             <span
               aria-hidden="true"
@@ -160,7 +175,7 @@ export default function DailyJoinsChart({
               }}
             >
               {preLaunch / n > 0.3 ? (
-                <span className="rounded bg-db-card px-1.5 py-0.5">上线前</span>
+                <span className="rounded bg-db-card px-1.5 py-0.5">{beforeLabel}</span>
               ) : null}
             </span>
           ) : null}
@@ -175,7 +190,7 @@ export default function DailyJoinsChart({
               <span
                 className={`absolute -top-0.5 text-[10.5px] font-semibold whitespace-nowrap text-db-fg2 ${launchIndex / n > 0.7 ? 'right-1' : 'left-1'}`}
               >
-                {shortDay(launchDay)} 上线
+                {shortDay(startDay)} {startLabel}
               </span>
             </span>
           ) : null}
@@ -184,7 +199,7 @@ export default function DailyJoinsChart({
           <div aria-hidden="true" className="absolute inset-0 flex items-end">
             {visible.map((d, i) => (
               <span key={d.day} className="flex h-full min-w-0 flex-1 items-end justify-center">
-                {d.count > 0 ? (
+                {d.count !== null && d.count > 0 ? (
                   <span
                     className={[
                       'block bg-db-accent transition-opacity',
@@ -216,11 +231,11 @@ export default function DailyJoinsChart({
                 }
               >
                 <b className="block text-[14px] font-semibold tabular-nums text-db-fg">
-                  {fmtInt(shown.count)} {unit}
+                  {shown.count === null ? beforeLabel : `${fmtInt(shown.count)} ${unit}`}
                 </b>
                 <span className="text-db-mfg">
                   {shown.day}
-                  {shown.day < launchDay ? ' · 上线前' : ''}
+                  {shown.count !== null && shown.day < startDay ? ` · ${beforeLabel}` : ''}
                 </span>
               </span>
             </>
@@ -236,18 +251,18 @@ export default function DailyJoinsChart({
       </div>
 
       <p className="sr-only" aria-live="polite">
-        {shown ? `${shown.day}：${shown.count} ${unit}` : ''}
+        {shown ? `${shown.day}：${shown.count === null ? beforeLabel : `${shown.count} ${unit}`}` : ''}
       </p>
 
       <details className="mt-3 text-[12.5px]">
         <summary className="cursor-pointer text-db-mfg hover:text-db-fg">查看数据表（{n} 天）</summary>
         <div className="mt-2 max-h-72 overflow-auto rounded-lg border border-db-line">
           <table className="w-full border-collapse">
-            <caption className="sr-only">每日新增，最近的在前</caption>
+            <caption className="sr-only">{title}，最近的在前</caption>
             <thead>
               <tr className="text-left text-[11.5px] text-db-mfg">
                 <th scope="col" className="sticky top-0 border-b border-db-line bg-db-card px-2.5 py-2 font-medium">日期</th>
-                <th scope="col" className="sticky top-0 border-b border-db-line bg-db-card px-2.5 py-2 text-right font-medium">新增</th>
+                <th scope="col" className="sticky top-0 border-b border-db-line bg-db-card px-2.5 py-2 text-right font-medium">{column}</th>
               </tr>
             </thead>
             <tbody>
@@ -255,10 +270,12 @@ export default function DailyJoinsChart({
                 <tr key={d.day}>
                   <td className="border-b border-db-line px-2.5 py-1.5 tabular-nums">
                     {d.day}
-                    {d.day === launchDay ? <span className="ml-1.5 text-db-mfg">上线日</span> : null}
-                    {d.day < launchDay ? <span className="ml-1.5 text-db-mfg">上线前</span> : null}
+                    {d.day === startDay ? <span className="ml-1.5 text-db-mfg">{startLabel}日</span> : null}
+                    {d.day < startDay ? <span className="ml-1.5 text-db-mfg">{beforeLabel}</span> : null}
                   </td>
-                  <td className="border-b border-db-line px-2.5 py-1.5 text-right tabular-nums">{fmtInt(d.count)}</td>
+                  <td className="border-b border-db-line px-2.5 py-1.5 text-right tabular-nums">
+                    {d.count === null ? <span className="text-db-mfg">{beforeLabel}</span> : fmtInt(d.count)}
+                  </td>
                 </tr>
               ))}
             </tbody>

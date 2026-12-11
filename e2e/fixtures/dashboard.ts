@@ -10,6 +10,9 @@
  * production-build marker `scripts/check-prod-build.mjs` checks for.
  */
 
+import { READING_FUNCTIONS, READING_KEYS } from '../../src/dashboard/readings';
+import type { ReadingKey } from '../../src/dashboard/types';
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -88,11 +91,10 @@ export const TREES: readonly DashboardFixtureTree[] = [
 
 export interface DashboardFixturePhoto {
   tree_id: string;
-  created_at: string;
 }
 
 export const PHOTOS: readonly DashboardFixturePhoto[] = [
-  { tree_id: TREE_OLD_WITH_PHOTO, created_at: new Date(Date.now() - 8 * DAY).toISOString() },
+  { tree_id: TREE_OLD_WITH_PHOTO },
 ];
 
 /** Every photo row on the site, imported trees included: what the 1500 limit counts. 1200 / 1500 = 80%. */
@@ -200,7 +202,7 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 export const DASHBOARD_READS = {
   wishlist: { select: 'first_name,last_name,email,country,created_at', order: 'id.asc' },
   trees: { select: 'id,owner_id,created_at,deleted_at,purge_claimed_at', slug: 'not.in.(demo,minnie,rose)', order: 'id.asc' },
-  photos: { select: 'tree_id,created_at,trees!inner()', 'trees.slug': 'not.in.(demo,minnie,rose)', order: 'id.asc' },
+  photos: { select: 'tree_id,trees!inner()', 'trees.slug': 'not.in.(demo,minnie,rose)', order: 'id.asc' },
 } as const;
 
 /** Paging parameters `.range()` adds on top of a read. */
@@ -275,8 +277,94 @@ export function isDashboardRead(url: URL, method: string | undefined): boolean {
   if (/^\/rest\/v1\/(wishlist|trees|photos)$/.test(url.pathname)) return m === 'GET' || m === 'HEAD';
   if (url.pathname === '/rest/v1/rpc/dashboard_sizes') return true;
   if (url.pathname === '/rest/v1/rpc/events_summary') return true;
+  if (READING_BY_PATH.has(url.pathname)) return true;
   if (url.pathname === '/auth/v1/admin/users') return m === 'GET';
   return false;
+}
+
+// ------------------------------------------------- the unreachable database
+
+/**
+ * A browser carrying this cookie (a random probe id) has no database: every
+ * Dashboard read made while serving one of its requests is refused, and
+ * counted under its id, so a test can show that a page reads nothing at all
+ * (e2e/support/dashboard.ts `unreachableDatabase`, read through
+ * src/app/api/e2e/dashboard-probe/route.e2e.ts).
+ */
+export const DASHBOARD_PROBE_COOKIE = 'e2e-dashboard-probe';
+
+const PROBE_KEY = Symbol.for('christmas-tree.dashfixture-probe');
+
+/** Refused reads per probe id, for the whole server. */
+export function probeReads(): Map<string, number> {
+  const g = globalThis as typeof globalThis & { [PROBE_KEY]?: Map<string, number> };
+  g[PROBE_KEY] ??= new Map();
+  return g[PROBE_KEY];
+}
+
+/** The probe cookie of the request being served, or null (outside a request, such as in unit tests). */
+async function probeOfCurrentRequest(): Promise<string | null> {
+  try {
+    const { cookies } = await import('next/headers');
+    return (await cookies()).get(DASHBOARD_PROBE_COOKIE)?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// ------------------------------------------------- the reading functions
+
+/** `/rest/v1/rpc/<function>` → its Dashboard group. */
+const READING_BY_PATH = new Map<string, ReadingKey>(READING_KEYS.map((key) => [`/rest/v1/rpc/${READING_FUNCTIONS[key]}`, key]));
+
+/**
+ * A browser carrying this cookie sees the named reading functions fail:
+ * `landing:missing` (not applied yet) or `landing:error`, comma-separated
+ * for several (e2e/support/dashboard.ts `failingReadings`).
+ */
+export const DASHBOARD_READING_FAILURE_COOKIE = 'e2e-dashboard-reading';
+
+async function readingFailuresOfCurrentRequest(): Promise<Map<string, 'missing' | 'error'>> {
+  try {
+    const { cookies } = await import('next/headers');
+    const raw = (await cookies()).get(DASHBOARD_READING_FAILURE_COOKIE)?.value ?? '';
+    const pairs = raw.split(',').map((p) => p.split(':') as [string, string]);
+    return new Map(pairs.filter(([, s]) => s === 'missing' || s === 'error') as [string, 'missing' | 'error'][]);
+  } catch {
+    return new Map();
+  }
+}
+
+const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Answers a reading function as the database would, with Debug mode's
+ * generator output for the day the loader asks about, so the real reading
+ * path (the loader, its three states, the shared shapes) shows the same
+ * Event-based numbers as Debug mode. Anything but the two arguments the
+ * loader must send, with the allowlist as the Internal account ids, is refused.
+ */
+async function answerReadingRequest(url: URL, method: string, body: unknown): Promise<Response | null> {
+  const key = READING_BY_PATH.get(url.pathname);
+  if (!key) return null;
+  if (method.toUpperCase() !== 'POST' || typeof body !== 'string') throw new Error(`fixture: ${url.pathname} must be a POST with a body`);
+  const args = JSON.parse(body) as Record<string, unknown>;
+  const ids = process.env.DASHBOARD_OWNER_IDS?.split(',').map((s) => s.trim()).filter(Boolean) ?? [];
+  if (Object.keys(args).sort().join(',') !== 'p_internal_ids,p_today' || typeof args.p_today !== 'string' || !DAY_SHAPE.test(args.p_today)) {
+    throw new Error(`fixture: ${url.pathname} called with other arguments`);
+  }
+  if (JSON.stringify(args.p_internal_ids) !== JSON.stringify(ids)) throw new Error(`fixture: ${url.pathname} without the allowlist as internal ids`);
+
+  const failure = (await readingFailuresOfCurrentRequest()).get(key);
+  if (failure === 'missing') {
+    return jsonResponse({ code: 'PGRST202', message: 'Could not find the function (fixture)', details: null, hint: null }, { status: 404 });
+  }
+  if (failure === 'error') {
+    return jsonResponse({ code: 'XX000', message: 'fixture failure', details: null, hint: null }, { status: 500 });
+  }
+  // Server-only, and made up: loaded only when a reading function is answered.
+  const { debugReadings } = await import('../../src/dashboard/debug');
+  return jsonResponse(debugReadings(args.p_today)[key]);
 }
 
 const requestUrl = (input: RequestInfo | URL) =>
@@ -290,7 +378,13 @@ const requestUrl = (input: RequestInfo | URL) =>
 export async function dashboardFixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = requestUrl(input);
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-  const answer = answerDashboardRequest(url, { method });
+  const probe = await probeOfCurrentRequest();
+  if (probe) {
+    const reads = probeReads();
+    reads.set(probe, (reads.get(probe) ?? 0) + 1);
+    throw new Error('fixture: the database is unreachable for this probe');
+  }
+  const answer = (await answerReadingRequest(url, method, init?.body)) ?? answerDashboardRequest(url, { method });
   if (!answer) throw new Error(`fixture: Dashboard request not answered (${method} ${url.pathname}); refusing to send it`);
   return answer;
 }

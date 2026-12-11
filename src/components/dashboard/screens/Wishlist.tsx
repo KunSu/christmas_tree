@@ -1,7 +1,7 @@
 import { METRIC_BY_KEY } from '../../../dashboard/catalog';
 import type { DashboardView } from '../../../dashboard/types';
 import { StatusMark } from '../Badges';
-import DailyJoinsChart from '../DailyJoinsChart';
+import DailyChart from '../DailyChart';
 import { fmtInt, fmtLaDateTime, fmtPct, windowDays } from '../format';
 import MetricCard from '../MetricCard';
 
@@ -86,9 +86,9 @@ export default function Wishlist({ view, windowLabel, query }: { view: Dashboard
           {fmtInt(wishlist.joinsInWindow)}
           <small className="ml-1 text-[15px] font-medium tracking-normal text-db-mfg">人 · {windowLabel}加入</small>
         </p>
-        <DailyJoinsChart
+        <DailyChart
           daily={wishlist.daily}
-          launchDay={view.launchDay}
+          startDay={view.launchDay}
           windowFrom={windowDays(view.window, view.today, view.launchDay)[0]}
           windowLabel={windowLabel}
         />

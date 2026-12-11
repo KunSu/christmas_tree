@@ -1,5 +1,6 @@
 import { COUNTRIES } from '../lib/countries';
 import { EVENTS } from './catalog';
+import { SERVER_ERROR_ROUTES } from './readings';
 import type {
   AttentionItem,
   CapacityItem,
@@ -8,9 +9,28 @@ import type {
   DashboardSnapshot,
   DashboardView,
   DayCount,
+  DeliveredResult,
+  DeliveredView,
+  DemoResult,
+  DemoView,
+  GrowthMoreResult,
+  GrowthMoreView,
   EventsView,
-  FunnelCohort,
+  FunnelPath,
+  FunnelResult,
+  FunnelStepView,
+  FunnelView,
+  HealthEventsView,
+  HealthResult,
+  LandingResult,
+  LandingView,
   PhotoRow,
+  Readable,
+  Reading,
+  SceneAttempts,
+  SceneDevice,
+  ScenePage,
+  SceneView,
   Status,
   TreeRow,
   WindowKey,
@@ -45,12 +65,12 @@ const LA_DAY = new Intl.DateTimeFormat('en-CA', {
 });
 
 /** The Los Angeles calendar day of an instant, YYYY-MM-DD (DST handled by Intl). */
-function laDay(at: Date | string): string {
+export function laDay(at: Date | string): string {
   return LA_DAY.format(typeof at === 'string' ? new Date(at) : at);
 }
 
 /** Calendar arithmetic on YYYY-MM-DD, independent of any time zone. */
-function addDays(day: string, n: number): string {
+export function addDays(day: string, n: number): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
@@ -93,7 +113,7 @@ function countedData(snapshot: DashboardSnapshot, internalIds: readonly string[]
   return { users, trees, photos };
 }
 
-function median(values: number[]): number | null {
+export function median(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
@@ -135,73 +155,6 @@ function treesHealth(trees: readonly TreeRow[], photos: readonly PhotoRow[], now
       ownersAtTreeLimit: [...placesPerOwner.values()].filter((n) => n >= OWNER_TREE_LIMIT).length,
       medianPhotosPerTree: median(live.map((t) => photosPerTree.get(t.id) ?? 0)),
     },
-  };
-}
-
-// ---------------------------------------------------------------- funnel
-
-/** How long after sign-up a first tree, and its first photo, still count. */
-const FUNNEL_WINDOW = 7 * DAY;
-
-/**
- * Steps 3 to 5 of the new-Owner funnel, estimated from the tables. A lower
- * bound: photos and trees are hard-deleted, so looking back loses some.
- */
-function funnelOf(
-  counted: ReturnType<typeof countedData>,
-  today: string,
-  inWindow: (day: string) => boolean,
-): DashboardView['funnel'] {
-  const firstTree = new Map<string, TreeRow>();
-  for (const t of counted.trees) {
-    const seen = firstTree.get(t.ownerId);
-    if (!seen || Date.parse(t.createdAt) < Date.parse(seen.createdAt)) firstTree.set(t.ownerId, t);
-  }
-  const firstPhotoAt = new Map<string, number>();
-  for (const p of counted.photos) {
-    const at = Date.parse(p.createdAt);
-    if (at < (firstPhotoAt.get(p.treeId) ?? Infinity)) firstPhotoAt.set(p.treeId, at);
-  }
-
-  const cohorts = new Map<string, FunnelCohort>();
-  const hoursToTree: number[] = [];
-  const hoursToPhoto: number[] = [];
-  for (const u of counted.users) {
-    const day = laDay(u.createdAt);
-    if (!inWindow(day)) continue;
-    const cohort = cohorts.get(day) ?? {
-      day,
-      signedUp: 0,
-      madeFirstTree: 0,
-      addedFirstPhoto: 0,
-      // Final once its last sign-up's 7 days are over: one at 23:59 on day D
-      // has until D+7 23:59, so the cohort is final from D+8.
-      inProgress: addDays(day, 8) > today,
-    };
-    cohorts.set(day, cohort);
-    cohort.signedUp += 1;
-
-    const signedUpAt = Date.parse(u.createdAt);
-    const t = firstTree.get(u.id);
-    if (!t) continue;
-    const treeAt = Date.parse(t.createdAt);
-    if (treeAt - signedUpAt > FUNNEL_WINDOW) continue;
-    cohort.madeFirstTree += 1;
-    hoursToTree.push((treeAt - signedUpAt) / HOUR);
-
-    const photoAt = firstPhotoAt.get(t.id);
-    if (photoAt === undefined || photoAt - signedUpAt > FUNNEL_WINDOW) continue;
-    cohort.addedFirstPhoto += 1;
-    hoursToPhoto.push((photoAt - treeAt) / HOUR);
-  }
-
-  const list = [...cohorts.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
-  const sum = (key: 'signedUp' | 'madeFirstTree' | 'addedFirstPhoto') => list.reduce((n, c) => n + c[key], 0);
-  return {
-    cohorts: list,
-    totals: { signedUp: sum('signedUp'), madeFirstTree: sum('madeFirstTree'), addedFirstPhoto: sum('addedFirstPhoto') },
-    medianHoursToFirstTree: median(hoursToTree),
-    medianHoursToFirstPhoto: median(hoursToPhoto),
   };
 }
 
@@ -357,6 +310,206 @@ function eventsOf(snapshot: DashboardSnapshot): EventsView {
   return { perName, turnedAway, eventsBytes, unreadableReason };
 }
 
+// ---------------------------------------------------------------- reading functions
+
+/**
+ * A reading function's result for the screen: `show` picks the window's
+ * numbers; a missing or failed function is unreadable, with the reason,
+ * never zero. Every Event-based group goes through here.
+ */
+export function readableOf<T, V>(reading: Reading<T>, show: (result: T) => V): Readable<V> {
+  if (reading.state === 'ok') return { state: 'ok', ...show(reading.result) };
+  return { state: 'unreadable', reason: reading.state === 'missing' ? '迁移未应用' : '读取失败' };
+}
+
+/** part / whole, or null when the whole is 0. */
+const rateOf = (part: number, whole: number) => (whole > 0 ? part / whole : null);
+
+function landingOf(result: LandingResult, window: WindowKey): LandingView {
+  const visitors = result.visitors[window];
+  const rate = result.sign_in_rate[window];
+  return {
+    recordingStart: result.recording_start,
+    visitors: { signedOut: visitors.signed_out, signedIn: visitors.signed_in, pageViews: visitors.page_views },
+    signInClicks: result.sign_in_clicks[window],
+    signInRate: { clicked: rate.clicked, visitors: rate.visitors, rate: rateOf(rate.clicked, rate.visitors) },
+    visitorsDaily: result.visitors_daily,
+  };
+}
+
+function demoOf(result: DemoResult, window: WindowKey): DemoView {
+  const visitors = result.visitors[window];
+  const clicks = result.make_own_clicks[window];
+  const rate = ({ clicked, visitors }: { clicked: number; visitors: number }) => ({ clicked, visitors, rate: rateOf(clicked, visitors) });
+  return {
+    recordingStart: result.recording_start,
+    visitors: { fromLanding: visitors.from_landing, other: visitors.other, all: visitors.all },
+    makeOwnClicks: { demo: clicks.demo, notFound: clicks.not_found, deleted: clicks.deleted },
+    makeOwnRate: rate(result.make_own_rate[window]),
+    landingToDemoRate: rate(result.landing_to_demo_rate[window]),
+    visitorsDaily: result.visitors_daily,
+  };
+}
+
+function healthEventsOf(result: HealthResult, window: WindowKey): HealthEventsView {
+  const signIn = result.sign_in[window];
+  const settled = signIn.clicked - signIn.in_progress;
+  const wishlist = result.wishlist[window];
+  const uploads = result.photo_uploads[window];
+  const errors = result.server_errors[window];
+  const job = result.daily_job;
+  return {
+    recordingStart: result.recording_start,
+    signIn: {
+      clicked: signIn.clicked,
+      succeeded: signIn.succeeded,
+      inProgress: signIn.in_progress,
+      notSucceeded: settled - signIn.succeeded,
+      failed: signIn.failed,
+      rate: rateOf(signIn.succeeded, settled),
+    },
+    dailyJob: {
+      lastRunAt: job.last_run_at,
+      lastAwakeAt: job.last_awake_at,
+      lastPurged: job.last_purged,
+      lastPurgeFailed: job.last_purge_failed,
+      awake: job.awake_late ? 'alert' : 'none',
+      purge: job.purge_failing ? 'warn' : 'none',
+    },
+    wishlist: { ...wishlist, turnedAway: wishlist.busy + wishlist.full },
+    uploads: { attempts: uploads.attempts, failed: uploads.failed, rate: rateOf(uploads.failed, uploads.attempts), failures: uploads.failures },
+    serverErrors: {
+      byRoute: [...SERVER_ERROR_ROUTES.map((route) => ({ route, count: errors[route] })), { route: 'other' as const, count: errors.other }],
+      all: errors.all,
+      daily: result.server_errors_daily,
+    },
+  };
+}
+
+/** "5 小时前", "3 天前". */
+function ago(iso: string, now: Date): string {
+  const hours = Math.max(0, Math.floor((now.getTime() - Date.parse(iso)) / (60 * 60 * 1000)));
+  return hours < 48 ? `${hours} 小时前` : `${Math.floor(hours / 24)} 天前`;
+}
+
+/** The daily job's two parts, each its own item: the wake-up red, the clean-up yellow. */
+function dailyJobAttention(job: HealthEventsView['dailyJob'], now: Date): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  if (job.awake === 'alert') {
+    items.push({
+      metric: 'cronHealth',
+      status: 'alert',
+      label: '每日定时任务：唤醒',
+      reading: job.lastAwakeAt === null ? '还没有成功唤醒过' : `上次成功唤醒 ${ago(job.lastAwakeAt, now)}`,
+      what: '超过 26 小时没有成功唤醒数据库：Supabase 免费项目闲置 7 天会暂停，全站跟着挂。',
+    });
+  }
+  if (job.purge === 'warn') {
+    items.push({
+      metric: 'cronHealth',
+      status: 'warn',
+      label: '每日定时任务：清理',
+      reading: `上次清理失败 ${grouped(job.lastPurgeFailed ?? 0)} 棵`,
+      what: '最近一次清理有过期的树没删掉：它们和照片会一直占着全站照片上限和文件存储。',
+    });
+  }
+  return items;
+}
+
+const SCENE_PAGES: readonly ScenePage[] = ['landing', 'demo', 'tree', 'owner'];
+const SCENE_DEVICES: readonly SceneDevice[] = ['desktop', 'mobile'];
+
+/** A failure is no WebGL or not shown within 15 seconds, over every start (one with no result included). */
+function sceneOf(a: SceneAttempts): SceneView {
+  return {
+    starts: a.starts,
+    unsupported: a.unsupported,
+    notReady: a.not_ready,
+    noResult: a.no_result,
+    failureRate: rateOf(a.unsupported + a.not_ready, a.starts),
+    p50Ms: a.p50_ms,
+    p90Ms: a.p90_ms,
+  };
+}
+
+function growthMoreOf(result: GrowthMoreResult, window: WindowKey): GrowthMoreView {
+  const scene = result.scene[window];
+  const pin = result.pin[window];
+  const returning = result.returning_owners[window];
+  return {
+    recordingStart: result.recording_start,
+    scene: {
+      all: sceneOf(scene.all),
+      // Only the pairs that started, so the table lists what happened.
+      rows: SCENE_PAGES.flatMap((page) =>
+        SCENE_DEVICES.filter((device) => scene.by_page[page][device].starts > 0).map((device) => ({
+          page,
+          device,
+          ...sceneOf(scene.by_page[page][device]),
+        })),
+      ),
+    },
+    pin: { ...pin, okRate: rateOf(pin.ok, pin.shown) },
+    pinLockedNow: result.pin_locked_now,
+    deletions: result.deletions[window],
+    returningOwners: { ...returning, rate: rateOf(returning.returned, returning.eligible) },
+  };
+}
+
+/** The funnel's six steps, as the catalog lists them, with the step's key in the function's document. */
+const FUNNEL_STEPS = [
+  ['funnelClickedSignIn', 'clicked_sign_in'],
+  ['funnelSignedUp', 'signed_up'],
+  ['funnelFirstTree', 'first_tree'],
+  ['funnelFirstPhoto', 'first_photo'],
+  ['funnelDelivered', 'delivered'],
+] as const;
+
+function funnelStepsOf(path: FunnelPath): FunnelStepView[] {
+  const steps: FunnelStepView[] = [{ metric: 'funnelArrived', people: path.arrived, conversion: null, medianHours: null }];
+  let before = path.arrived;
+  for (const [metric, key] of FUNNEL_STEPS) {
+    const { people, median_seconds } = path[key];
+    steps.push({ metric, people, conversion: rateOf(people, before), medianHours: median_seconds === null ? null : median_seconds / 3600 });
+    before = people;
+  }
+  return steps;
+}
+
+function funnelOf(result: FunnelResult, window: WindowKey): FunnelView {
+  const steps = result.steps[window];
+  const copied = result.copied_link[window];
+  return {
+    recordingStart: result.recording_start,
+    paths: { all: funnelStepsOf(steps.all), straight: funnelStepsOf(steps.straight), viaDemo: funnelStepsOf(steps.via_demo) },
+    cohorts: result.cohorts[window].map((c) => ({
+      day: c.day,
+      arrived: c.arrived,
+      clickedSignIn: c.clicked_sign_in,
+      signedUp: c.signed_up,
+      firstTree: c.first_tree,
+      firstPhoto: c.first_photo,
+      delivered: c.delivered,
+      inProgress: c.in_progress,
+    })),
+    copiedLink: { firstTrees: copied.first_trees, copied: copied.copied, rate: rateOf(copied.copied, copied.first_trees) },
+  };
+}
+
+function deliveredOf(result: DeliveredResult, window: WindowKey): DeliveredView {
+  const within = result.within_72h[window];
+  return {
+    recordingStart: result.recording_start,
+    delivered: result.delivered[window],
+    today: result.delivered.today,
+    total: result.delivered.launch,
+    within72h: { trees: within.trees, delivered: within.delivered, rate: rateOf(within.delivered, within.trees) },
+    visitorsPerTree: result.visitors_per_tree[window],
+    unseenAfterCopy: result.unseen_after_copy,
+    deliveredDaily: result.delivered_daily,
+  };
+}
+
 // ---------------------------------------------------------------- view
 
 const STATUS_RANK: Record<Status, number> = { none: 0, warn: 1, alert: 2 };
@@ -398,6 +551,13 @@ export function computeView(
       what: `有 ${grouped(wishlist.usCount)} 位美国访客加入了等候名单：网站在美国已经开放，他们可能以为还没开。`,
     });
   }
+  const healthEvents = readableOf(snapshot.readings.health, (r) => healthEventsOf(r, window));
+  if (healthEvents.state === 'ok') {
+    const job = healthEvents.dailyJob;
+    const jobWorst = worst([job.awake, job.purge]);
+    if (jobWorst !== 'none') statuses.cronHealth = jobWorst;
+    attention.push(...dailyJobAttention(job, now));
+  }
   // Red first, then yellow; otherwise in the order above (stable sort).
   attention.sort((a, b) => STATUS_RANK[b.status] - STATUS_RANK[a.status]);
 
@@ -415,7 +575,12 @@ export function computeView(
       egressUrl: options.projectRef ? `https://supabase.com/dashboard/project/${encodeURIComponent(options.projectRef)}/usage` : null,
       ceilings,
     },
-    funnel: funnelOf(counted, today, inWindow),
+    funnel: readableOf(snapshot.readings.funnel, (r) => funnelOf(r, window)),
     events: eventsOf(snapshot),
+    landing: readableOf(snapshot.readings.landing, (r) => landingOf(r, window)),
+    demo: readableOf(snapshot.readings.demo, (r) => demoOf(r, window)),
+    healthEvents,
+    growthMore: readableOf(snapshot.readings.growth_more, (r) => growthMoreOf(r, window)),
+    delivered: readableOf(snapshot.readings.delivered, (r) => deliveredOf(r, window)),
   };
 }

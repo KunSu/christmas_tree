@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 
 const dist = process.argv[2] ?? '.next';
 // Strings that exist only in the fixture files.
-const markers = ['e2edeleted', 'e2epin', 'e2ebroken', 'dashfixture', 'e2ecapture'];
+const markers = ['e2edeleted', 'e2epin', 'e2ebroken', 'dashfixture', 'e2ecapture', 'e2edebug'];
 
 const routes = Object.keys(JSON.parse(readFileSync(join(dist, 'server/app-paths-manifest.json'), 'utf8')));
 

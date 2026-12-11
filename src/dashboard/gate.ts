@@ -5,7 +5,7 @@ import { cache } from 'react';
 import { createClient } from '../lib/supabase/server';
 import { hostOf, treeHosts } from '../routing/hosts';
 import { dashboardOwnerIds, mayOpenDashboard } from './access';
-import { DASHBOARD_OPEN_HEADER } from './route';
+import { DASHBOARD_DEBUG_HEADER, DASHBOARD_OPEN_HEADER } from './route';
 
 declare const verified: unique symbol;
 
@@ -43,3 +43,12 @@ export const requireDashboardOwner = cache(async (): Promise<DashboardOwner> => 
 
   return { userId: userId!, internalIds: ownerIds } as unknown as DashboardOwner;
 });
+
+/**
+ * Whether this request is in Debug mode (`?debug=1`, passed on by the proxy).
+ * Takes the gate's proof: Debug mode exists only after the gate has passed.
+ */
+export async function debugModeOn(owner: DashboardOwner): Promise<boolean> {
+  void owner;
+  return (await headers()).get(DASHBOARD_DEBUG_HEADER) === '1';
+}

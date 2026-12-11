@@ -1,6 +1,23 @@
 import { expect, test } from '@playwright/test';
 import { computeView, parseWindow } from '../src/dashboard/metrics';
-import type { DashboardSnapshot, PhotoRow, TreeRow, UserRow, WindowKey, WishlistRow } from '../src/dashboard/types';
+import { errorState } from '../src/dashboard/readings';
+import type {
+  DashboardSnapshot,
+  DeliveredResult,
+  DemoResult,
+  FunnelPath,
+  FunnelResult,
+  GrowthMoreResult,
+  HealthResult,
+  LandingResult,
+  PhotoRow,
+  Readings,
+  SceneAttempts,
+  TreeRow,
+  UserRow,
+  WindowKey,
+  WishlistRow,
+} from '../src/dashboard/types';
 
 /**
  * The Dashboard's numbers, from in-memory snapshots. Expected values are
@@ -15,7 +32,9 @@ const KUN = '11111111-2222-4333-8444-555555555555';
 /** 2026-12-08 12:00 in Los Angeles (PST, UTC−8). */
 const NOON_DEC_8 = new Date('2026-12-08T20:00:00Z');
 
-function snapshot(parts: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
+/** A snapshot; any reading function not given is missing. */
+function snapshot(parts: Omit<Partial<DashboardSnapshot>, 'readings'> & { readings?: Partial<Readings> } = {}): DashboardSnapshot {
+  const { readings, ...rest } = parts;
   return {
     wishlist: [],
     users: [],
@@ -24,7 +43,8 @@ function snapshot(parts: Partial<DashboardSnapshot> = {}): DashboardSnapshot {
     sitePhotoCount: 0,
     sizes: { state: 'ok', dbBytes: 0, storageBytes: 0 },
     eventsSummary: { state: 'ok', byName: [], turnedAway: [], eventsBytes: 0 },
-    ...parts,
+    readings: { landing: { state: 'missing' }, demo: { state: 'missing' }, health: { state: 'missing' }, growth_more: { state: 'missing' }, delivered: { state: 'missing' }, funnel: { state: 'missing' }, ...readings },
+    ...rest,
   };
 }
 
@@ -33,7 +53,7 @@ function wish(createdAt: string, country: string | null = 'GB', email?: string):
   seq += 1;
   return { firstName: `Fake${seq}`, lastName: 'Person', email: email ?? `fake${seq}@example.org`, country, createdAt };
 }
-const user = (id: string, createdAt: string, email: string | null = `${id}@example.org`): UserRow => ({ id, email, createdAt });
+const user = (id: string, email: string | null = `${id}@example.org`): UserRow => ({ id, email });
 const tree = (
   id: string,
   ownerId: string,
@@ -41,7 +61,7 @@ const tree = (
   deletedAt: string | null = null,
   purgeClaimedAt: string | null = null,
 ): TreeRow => ({ id, ownerId, createdAt, deletedAt, purgeClaimedAt });
-const photo = (treeId: string, createdAt: string): PhotoRow => ({ treeId, createdAt });
+const photo = (treeId: string): PhotoRow => ({ treeId });
 const iso = (ms: number) => new Date(ms).toISOString();
 
 function view(snap: DashboardSnapshot, opts: { window?: WindowKey; now?: Date; internalIds?: string[]; projectRef?: string | null } = {}) {
@@ -375,11 +395,11 @@ const REAL_2 = 'aaaaaaaa-0000-4000-8000-000000000002';
 const REAL_3 = 'aaaaaaaa-0000-4000-8000-000000000003';
 const TESTER = 'bbbbbbbb-0000-4000-8000-000000000001';
 const people = [
-  user(REAL, '2026-11-01T10:00:00Z'),
-  user(REAL_2, '2026-11-01T10:00:00Z'),
-  user(REAL_3, '2026-11-01T10:00:00Z'),
-  user(TESTER, '2026-11-01T10:00:00Z', 'e2e-owner-run1-0f0e@example.com'),
-  user(KUN, '2026-11-01T10:00:00Z', 'kun@example.org'),
+  user(REAL),
+  user(REAL_2),
+  user(REAL_3),
+  user(TESTER, 'e2e-owner-run1-0f0e@example.com'),
+  user(KUN, 'kun@example.org'),
 ];
 
 test.describe('the empty-tree rate', () => {
@@ -392,7 +412,7 @@ test.describe('the empty-tree rate', () => {
     tree('tester-empty', TESTER, iso(NOW - 10 * DAY)),
     tree('kun-empty', KUN, iso(NOW - 10 * DAY)),
   ];
-  const photos = [photo('has-photo', iso(NOW - 20 * HOUR))];
+  const photos = [photo('has-photo')];
 
   test('counts trees at least 24 hours old and not deleted, empty when they have no photo', () => {
     const v = view(snapshot({ users: people, trees, photos }));
@@ -420,7 +440,7 @@ test.describe('the empty-tree rate', () => {
 });
 
 test.describe('ceilings', () => {
-  const twenty = (treeId: string) => Array.from({ length: 20 }, (_, i) => photo(treeId, iso(NOW - DAY + i * 1000)));
+  const twenty = (treeId: string) => Array.from({ length: 20 }, () => photo(treeId));
   const old = iso(NOW - 10 * DAY);
 
   test('counts trees with 20 photos and owners with 3 trees, deleted ones in their 30 days included', () => {
@@ -477,116 +497,108 @@ test.describe('ceilings', () => {
         users: people,
         trees: [tree('none', REAL, old), tree('two', REAL, old), tree('five', REAL_2, old), tree('nine', REAL_2, old), tree('del', REAL_3, old, old)],
         photos: [
-          ...Array.from({ length: 2 }, () => photo('two', old)),
-          ...Array.from({ length: 5 }, () => photo('five', old)),
-          ...Array.from({ length: 9 }, () => photo('nine', old)),
-          ...Array.from({ length: 20 }, () => photo('del', old)),
+          ...Array.from({ length: 2 }, () => photo('two')),
+          ...Array.from({ length: 5 }, () => photo('five')),
+          ...Array.from({ length: 9 }, () => photo('nine')),
+          ...Array.from({ length: 20 }, () => photo('del')),
         ],
       }),
     );
     // Counts 0, 2, 5, 9: the middle two average to 3.5.
     expect(v.health.ceilings.medianPhotosPerTree).toBe(3.5);
-    const odd = view(snapshot({ users: people, trees: [tree('one', REAL, old), tree('x', REAL, old), tree('y', REAL, old)], photos: [photo('one', old)] }));
+    const odd = view(snapshot({ users: people, trees: [tree('one', REAL, old), tree('x', REAL, old), tree('y', REAL, old)], photos: [photo('one')] }));
     expect(odd.health.ceilings.medianPhotosPerTree).toBe(0);
     expect(view(snapshot({ users: people })).health.ceilings.medianPhotosPerTree).toBeNull();
   });
 });
 
-test.describe('the new-Owner funnel from the tables', () => {
-  /** 2026-12-20 12:00 in Los Angeles. */
-  const LATER = new Date('2026-12-20T20:00:00Z');
-  const at = (start: string, ms: number) => iso(Date.parse(start) + ms);
-
-  const A = '2026-12-06T18:00:00Z'; // Dec 6 10:00 LA
-  const B = '2026-12-06T20:00:00Z'; // Dec 6 12:00 LA
-  const C = '2026-12-07T07:30:00Z'; // Dec 6 23:30 LA
-  const D = '2026-12-07T08:00:00Z'; // Dec 7 00:00 LA
-  const I = '2026-12-12T18:00:00Z'; // Dec 12: 8 days before today, final
-  const H = '2026-12-13T18:00:00Z'; // Dec 13: 7 days before today, still in progress (a 23:00 sign-up has until today 23:00)
-  const E = '2026-12-14T18:00:00Z'; // Dec 14: in progress
-  const F = '2026-12-20T17:00:00Z'; // today
-  const G = '2026-12-01T18:00:00Z'; // before launch
-
-  const snap = snapshot({
-    users: [
-      user('a', A),
-      user('b', B),
-      user('c', C),
-      user('d', D),
-      user('i', I),
-      user('h', H),
-      user('e', E),
-      user('f', F),
-      user('g', G),
-      user('tester', F, 'e2e-owner-run2-1234@example.com'),
-      user(KUN, F, 'kun@example.org'),
-    ],
-    trees: [
-      tree('a1', 'a', at(A, 2 * HOUR)),
-      tree('a2', 'a', at(A, 30 * HOUR)),
-      tree('b1', 'b', at(B, 7 * DAY)), // exactly 7 days: counts
-      tree('c1', 'c', at(C, 7 * DAY + 1000)), // a second late: does not
-      tree('d1', 'd', at(D, HOUR), at(D, 2 * DAY)), // the first tree, deleted since: still the first
-      tree('d2', 'd', at(D, 2 * HOUR)),
-      tree('e1', 'e', at(E, 10 * HOUR)),
-      tree('g1', 'g', at(G, HOUR)),
-      tree('tester1', 'tester', at(F, HOUR)),
-      tree('kun1', KUN, at(F, HOUR)),
-    ],
-    photos: [
-      photo('a1', at(A, 6 * HOUR)),
-      photo('a1', at(A, 5 * HOUR)), // the earliest photo of a1
-      photo('a2', at(A, 31 * HOUR)),
-      photo('b1', at(B, 7 * DAY)), // exactly 7 days after sign-up: counts
-      photo('d2', at(D, 3 * HOUR)), // not on d's first tree
-      photo('e1', at(E, 7 * DAY + HOUR)), // too late
-      photo('g1', at(G, 2 * HOUR)),
-      photo('tester1', at(F, 2 * HOUR)),
-      photo('kun1', at(F, 2 * HOUR)),
-    ],
+test.describe('新树主转化, from its reading function', () => {
+  const step = (people: number, median_seconds: number | null) => ({ people, median_seconds });
+  const path = (arrived: number, c: number, s: number, t: number, p: number, d: number): FunnelPath => ({
+    arrived,
+    clicked_sign_in: step(c, c ? 180 : null),
+    signed_up: step(s, s ? 90 : null),
+    first_tree: step(t, t ? 5400 : null),
+    first_photo: step(p, p ? 1800 : null),
+    delivered: step(d, d ? 0 : null),
   });
+  const cohort = (day: string, arrived: number, inProgress: boolean) => ({
+    day,
+    arrived,
+    clicked_sign_in: 2,
+    signed_up: 1,
+    first_tree: 1,
+    first_photo: 0,
+    delivered: 0,
+    in_progress: inProgress,
+  });
+  const funnel: FunnelResult = {
+    recording_start: '2026-12-06',
+    steps: {
+      today: { all: path(0, 0, 0, 0, 0, 0), straight: path(0, 0, 0, 0, 0, 0), via_demo: path(0, 0, 0, 0, 0, 0) },
+      '7d': { all: path(40, 10, 5, 4, 2, 1), straight: path(30, 6, 3, 2, 1, 0), via_demo: path(10, 4, 2, 2, 1, 1) },
+      launch: { all: path(50, 12, 6, 4, 2, 1), straight: path(38, 8, 4, 2, 1, 0), via_demo: path(12, 4, 2, 2, 1, 1) },
+    },
+    cohorts: { today: [], '7d': [cohort('2026-12-02', 22, false), cohort('2026-12-08', 18, true)], launch: [cohort('2026-12-01', 50, false)] },
+    copied_link: { today: { first_trees: 0, copied: 0 }, '7d': { first_trees: 4, copied: 3 }, launch: { first_trees: 4, copied: 3 } },
+  };
+  const withFunnel = snapshot({ readings: { funnel: { state: 'ok', result: funnel } } });
 
-  test('groups non-test, non-internal sign-ups by LA day since launch, with each step', () => {
-    const v = view(snap, { window: 'launch', now: LATER });
-    expect(v.funnel.cohorts).toEqual([
-      { day: '2026-12-06', signedUp: 3, madeFirstTree: 2, addedFirstPhoto: 2, inProgress: false },
-      { day: '2026-12-07', signedUp: 1, madeFirstTree: 1, addedFirstPhoto: 0, inProgress: false },
-      { day: '2026-12-12', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: false },
-      { day: '2026-12-13', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: true },
-      { day: '2026-12-14', signedUp: 1, madeFirstTree: 1, addedFirstPhoto: 0, inProgress: true },
-      { day: '2026-12-20', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: true },
+  test('six steps for the window: people, conversion from the step before, median hours since it', () => {
+    const shown = view(withFunnel, { window: '7d' }).funnel;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.recordingStart).toBe('2026-12-06');
+    expect(shown.paths.all).toEqual([
+      { metric: 'funnelArrived', people: 40, conversion: null, medianHours: null },
+      { metric: 'funnelClickedSignIn', people: 10, conversion: 0.25, medianHours: 0.05 },
+      { metric: 'funnelSignedUp', people: 5, conversion: 0.5, medianHours: 0.025 },
+      { metric: 'funnelFirstTree', people: 4, conversion: 0.8, medianHours: 1.5 },
+      { metric: 'funnelFirstPhoto', people: 2, conversion: 0.5, medianHours: 0.5 },
+      { metric: 'funnelDelivered', people: 1, conversion: 0.5, medianHours: 0 },
     ]);
-    expect(v.funnel.totals).toEqual({ signedUp: 8, madeFirstTree: 4, addedFirstPhoto: 2 });
   });
 
-  test('medians in hours: sign-up to first tree, and first tree to its first photo', () => {
-    const v = view(snap, { window: 'launch', now: LATER });
-    // To first tree: a 2, b 168, d 1, e 10 → (2 + 10) / 2. To first photo: a 3, b 0.
-    expect(v.funnel.medianHoursToFirstTree).toBe(6);
-    expect(v.funnel.medianHoursToFirstPhoto).toBe(1.5);
+  test('the straight path and the one through the Demo tree apart', () => {
+    const shown = view(withFunnel, { window: 'launch' }).funnel;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.paths.straight.map((s) => s.people)).toEqual([38, 8, 4, 2, 1, 0]);
+    expect(shown.paths.viaDemo.map((s) => s.people)).toEqual([12, 4, 2, 2, 1, 1]);
+    // Nobody delivered on the straight path: no median, not 0.
+    expect(shown.paths.straight[5]).toEqual({ metric: 'funnelDelivered', people: 0, conversion: 0, medianHours: null });
   });
 
-  test('the window picks the cohorts', () => {
-    const week = view(snap, { window: '7d', now: LATER });
-    expect(week.funnel.cohorts.map((c) => c.day)).toEqual(['2026-12-14', '2026-12-20']);
-    expect(week.funnel.totals).toEqual({ signedUp: 2, madeFirstTree: 1, addedFirstPhoto: 0 });
-    expect(week.funnel.medianHoursToFirstTree).toBe(10);
-    expect(week.funnel.medianHoursToFirstPhoto).toBeNull();
+  test('a step after one nobody reached has no conversion, not 0%', () => {
+    const shown = view(withFunnel, { window: 'today' }).funnel;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.paths.all.map((s) => s.conversion)).toEqual([null, null, null, null, null, null]);
+    expect(shown.cohorts).toEqual([]);
+    expect(shown.copiedLink).toEqual({ firstTrees: 0, copied: 0, rate: null });
+  });
 
-    const today = view(snap, { window: 'today', now: LATER });
-    expect(today.funnel.cohorts).toEqual([{ day: '2026-12-20', signedUp: 1, madeFirstTree: 0, addedFirstPhoto: 0, inProgress: true }]);
-    expect(today.funnel.medianHoursToFirstTree).toBeNull();
+  test('the groups by arrival day, oldest first, and the copied-link share beside them', () => {
+    const shown = view(withFunnel, { window: '7d' }).funnel;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.cohorts).toEqual([
+      { day: '2026-12-02', arrived: 22, clickedSignIn: 2, signedUp: 1, firstTree: 1, firstPhoto: 0, delivered: 0, inProgress: false },
+      { day: '2026-12-08', arrived: 18, clickedSignIn: 2, signedUp: 1, firstTree: 1, firstPhoto: 0, delivered: 0, inProgress: true },
+    ]);
+    expect(shown.copiedLink).toEqual({ firstTrees: 4, copied: 3, rate: 0.75 });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero', () => {
+    expect(view(snapshot({ readings: { funnel: { state: 'missing' } } })).funnel).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    expect(view(snapshot({ readings: { funnel: { state: 'error' } } })).funnel).toEqual({ state: 'unreadable', reason: '读取失败' });
   });
 
   test('windows change flow numbers only, never the current states', () => {
     const full = snapshot({
-      ...snap,
-      wishlist: [wish('2026-12-20T18:00:00Z', 'US'), wish('2026-12-10T18:00:00Z', 'FR'), wish('2026-11-10T18:00:00Z', null)],
+      wishlist: [wish('2026-12-08T18:00:00Z', 'US'), wish('2026-12-04T18:00:00Z', 'FR'), wish('2026-11-10T18:00:00Z', null)],
       sitePhotoCount: 1300,
+      readings: { funnel: { state: 'ok', result: funnel } },
     });
-    const views = (['today', '7d', 'launch'] as const).map((w) => view(full, { window: w, now: LATER }));
-    expect(views.map((v) => v.wishlist.joinsInWindow)).toEqual([1, 1, 2]);
-    expect(views.map((v) => v.funnel.totals.signedUp)).toEqual([1, 2, 8]);
+    const views = (['today', '7d', 'launch'] as const).map((w) => view(full, { window: w }));
+    expect(views.map((v) => v.wishlist.joinsInWindow)).toEqual([1, 2, 1]);
+    expect(views.map((v) => (v.funnel.state === 'ok' ? v.funnel.paths.all[0].people : -1))).toEqual([0, 40, 50]);
     for (const v of views.slice(1)) {
       expect(v.health).toEqual(views[0].health);
       expect(v.wishlist.rows).toEqual(views[0].wishlist.rows);
@@ -595,5 +607,345 @@ test.describe('the new-Owner funnel from the tables', () => {
       expect(v.attention).toEqual(views[0].attention);
       expect(v.statuses).toEqual(views[0].statuses);
     }
+  });
+});
+
+test.describe('首页, from its reading function', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 9 + i)).toISOString().slice(0, 10));
+  const landing: LandingResult = {
+    recording_start: '2026-12-06',
+    visitors: {
+      today: { signed_out: 4, signed_in: 1, page_views: 9 },
+      '7d': { signed_out: 30, signed_in: 5, page_views: 70 },
+      launch: { signed_out: 30, signed_in: 5, page_views: 70 },
+    },
+    sign_in_clicks: {
+      today: { hero: { people: 1, clicks: 2 }, footer: { people: 0, clicks: 0 }, all: { people: 1, clicks: 2 } },
+      '7d': { hero: { people: 5, clicks: 6 }, footer: { people: 2, clicks: 2 }, all: { people: 6, clicks: 8 } },
+      launch: { hero: { people: 5, clicks: 6 }, footer: { people: 2, clicks: 2 }, all: { people: 6, clicks: 8 } },
+    },
+    sign_in_rate: {
+      today: { clicked: 1, visitors: 4 },
+      '7d': { clicked: 6, visitors: 30 },
+      launch: { clicked: 6, visitors: 30 },
+    },
+    visitors_daily: days.map((day) => ({ day, count: day < '2026-12-06' ? null : 2 })),
+  };
+  const withLanding = snapshot({ readings: { landing: { state: 'ok', result: landing } } });
+
+  test('shows the window\'s numbers and the click-through rate', () => {
+    const today = view(withLanding, { window: 'today' }).landing;
+    expect(today).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-06',
+      visitors: { signedOut: 4, signedIn: 1, pageViews: 9 },
+      signInClicks: { hero: { people: 1, clicks: 2 }, footer: { people: 0, clicks: 0 }, all: { people: 1, clicks: 2 } },
+      signInRate: { clicked: 1, visitors: 4, rate: 0.25 },
+    });
+    expect(view(withLanding, { window: '7d' }).landing).toMatchObject({ signInRate: { clicked: 6, visitors: 30, rate: 0.2 } });
+  });
+
+  test('the trend is the whole series whatever the window, not-recorded days kept as null', () => {
+    const shown = view(withLanding, { window: 'today' }).landing;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.visitorsDaily).toHaveLength(365);
+    expect(shown.visitorsDaily[0]).toEqual({ day: '2025-12-09', count: null });
+    expect(shown.visitorsDaily.at(-1)).toEqual({ day: '2026-12-08', count: 2 });
+  });
+
+  test('no visitors: the rate is no number, not 0%', () => {
+    const empty = { ...landing, sign_in_rate: { ...landing.sign_in_rate, today: { clicked: 0, visitors: 0 } } };
+    const shown = view(snapshot({ readings: { landing: { state: 'ok', result: empty } } }), { window: 'today' }).landing;
+    expect(shown).toMatchObject({ signInRate: { clicked: 0, visitors: 0, rate: null } });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero', () => {
+    expect(view(snapshot({ readings: { landing: { state: 'missing' } } })).landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    expect(view(snapshot({ readings: { landing: { state: 'error' } } })).landing).toEqual({ state: 'unreadable', reason: '读取失败' });
+  });
+});
+
+test.describe('示例树, from its reading function', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 9 + i)).toISOString().slice(0, 10));
+  const demo: DemoResult = {
+    recording_start: '2026-12-06',
+    visitors: {
+      today: { from_landing: 3, other: 5, all: 8 },
+      '7d': { from_landing: 12, other: 28, all: 40 },
+      launch: { from_landing: 12, other: 28, all: 40 },
+    },
+    make_own_clicks: {
+      today: { demo: { people: 2, clicks: 3 }, not_found: { people: 1, clicks: 1 }, deleted: { people: 0, clicks: 0 } },
+      '7d': { demo: { people: 10, clicks: 14 }, not_found: { people: 2, clicks: 2 }, deleted: { people: 1, clicks: 1 } },
+      launch: { demo: { people: 10, clicks: 14 }, not_found: { people: 2, clicks: 2 }, deleted: { people: 1, clicks: 1 } },
+    },
+    make_own_rate: {
+      today: { clicked: 2, visitors: 8 },
+      '7d': { clicked: 10, visitors: 40 },
+      launch: { clicked: 10, visitors: 40 },
+    },
+    landing_to_demo_rate: {
+      today: { clicked: 0, visitors: 0 },
+      '7d': { clicked: 9, visitors: 60 },
+      launch: { clicked: 9, visitors: 60 },
+    },
+    visitors_daily: days.map((day) => ({ day, count: day < '2026-12-06' ? null : 5 })),
+  };
+  const withDemo = snapshot({ readings: { demo: { state: 'ok', result: demo } } });
+
+  test('shows the window\'s visitors, clicks and both click-through rates', () => {
+    expect(view(withDemo, { window: 'today' }).demo).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-06',
+      visitors: { fromLanding: 3, other: 5, all: 8 },
+      makeOwnClicks: { demo: { people: 2, clicks: 3 }, notFound: { people: 1, clicks: 1 }, deleted: { people: 0, clicks: 0 } },
+      makeOwnRate: { clicked: 2, visitors: 8, rate: 0.25 },
+      // Nobody on the landing page: no number, not 0%.
+      landingToDemoRate: { clicked: 0, visitors: 0, rate: null },
+    });
+    expect(view(withDemo, { window: '7d' }).demo).toMatchObject({
+      makeOwnRate: { clicked: 10, visitors: 40, rate: 0.25 },
+      landingToDemoRate: { clicked: 9, visitors: 60, rate: 0.15 },
+    });
+  });
+
+  test('the trend is the whole series whatever the window, not-recorded days kept as null', () => {
+    const shown = view(withDemo, { window: 'today' }).demo;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.visitorsDaily).toHaveLength(365);
+    expect(shown.visitorsDaily[0]).toEqual({ day: '2025-12-09', count: null });
+    expect(shown.visitorsDaily.at(-1)).toEqual({ day: '2026-12-08', count: 5 });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero, and only its own group', () => {
+    expect(view(snapshot({ readings: { demo: { state: 'missing' } } })).demo).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    const failed = view(snapshot({ readings: { demo: { state: 'error' } } }));
+    expect(failed.demo).toEqual({ state: 'unreadable', reason: '读取失败' });
+    expect(failed.landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+  });
+});
+
+test.describe('健康, from its reading function', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 9 + i)).toISOString().slice(0, 10));
+  const windows = <T>(today: T, week: T, launch: T) => ({ today, '7d': week, launch });
+  const health: HealthResult = {
+    recording_start: '2026-12-06',
+    sign_in: windows(
+      { clicked: 5, succeeded: 3, in_progress: 1, failed: 2 },
+      { clicked: 20, succeeded: 15, in_progress: 1, failed: 4 },
+      { clicked: 20, succeeded: 15, in_progress: 1, failed: 4 },
+    ),
+    daily_job: {
+      last_run_at: '2026-12-07T06:00:05Z',
+      last_awake_at: '2026-12-06T06:00:04Z',
+      last_purged: 0,
+      last_purge_failed: 2,
+      awake_late: true,
+      purge_failing: true,
+    },
+    wishlist: windows(
+      { opens: 9, ok: 3, busy: 2, full: 1, failed: 1 },
+      { opens: 30, ok: 12, busy: 2, full: 1, failed: 1 },
+      { opens: 30, ok: 12, busy: 2, full: 1, failed: 1 },
+    ),
+    photo_uploads: windows(
+      { attempts: 8, failed: 2, failures: [{ stage: 'prepare', error: 'unsupported', count: 2 }] },
+      { attempts: 40, failed: 0, failures: [] },
+      { attempts: 0, failed: 0, failures: [] },
+    ),
+    server_errors: windows(
+      { '/': 1, '/auth/callback': 0, '/start': 0, '/t/[slug]': 2, other: 1, all: 4 },
+      { '/': 1, '/auth/callback': 3, '/start': 0, '/t/[slug]': 2, other: 1, all: 7 },
+      { '/': 1, '/auth/callback': 3, '/start': 0, '/t/[slug]': 2, other: 1, all: 7 },
+    ),
+    server_errors_daily: days.map((day) => ({ day, count: day < '2026-12-06' ? null : 1 })),
+  };
+  const withHealth = (result: HealthResult = health) => snapshot({ readings: { health: { state: 'ok', result } } });
+
+  test('shows the window\'s numbers: sign-in success over settled clicks, refusals, upload failure rate, errors per route', () => {
+    expect(view(withHealth(), { window: 'today' }).healthEvents).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-06',
+      // 4 of the 5 people settled (one in progress), 3 of them signed in.
+      signIn: { clicked: 5, succeeded: 3, inProgress: 1, notSucceeded: 1, failed: 2, rate: 0.75 },
+      wishlist: { opens: 9, ok: 3, busy: 2, full: 1, failed: 1, turnedAway: 3 },
+      uploads: { attempts: 8, failed: 2, rate: 0.25, failures: [{ stage: 'prepare', error: 'unsupported', count: 2 }] },
+      serverErrors: {
+        byRoute: [
+          { route: '/', count: 1 },
+          { route: '/auth/callback', count: 0 },
+          { route: '/start', count: 0 },
+          { route: '/t/[slug]', count: 2 },
+          { route: 'other', count: 1 },
+        ],
+        all: 4,
+      },
+    });
+    expect(view(withHealth(), { window: '7d' }).healthEvents).toMatchObject({ uploads: { attempts: 40, failed: 0, rate: 0 }, serverErrors: { all: 7 } });
+    expect(view(withHealth(), { window: 'launch' }).healthEvents).toMatchObject({ uploads: { attempts: 0, rate: null } });
+  });
+
+  test('the server errors trend is the whole series whatever the window', () => {
+    const shown = view(withHealth(), { window: 'today' }).healthEvents;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.serverErrors.daily).toHaveLength(365);
+    expect(shown.serverErrors.daily[0]).toEqual({ day: '2025-12-09', count: null });
+  });
+
+  test('the daily job\'s two parts are judged apart: red for the wake-up, yellow for the clean-up', () => {
+    const shown = view(withHealth(), { window: 'today' });
+    expect(shown.healthEvents).toMatchObject({
+      dailyJob: { lastRunAt: '2026-12-07T06:00:05Z', lastAwakeAt: '2026-12-06T06:00:04Z', lastPurged: 0, lastPurgeFailed: 2, awake: 'alert', purge: 'warn' },
+    });
+    expect(shown.statuses.cronHealth).toBe('alert');
+    expect(shown.attention.filter((a) => a.metric === 'cronHealth').map((a) => a.status)).toEqual(['alert', 'warn']);
+    expect(shown.attention[0].metric).toBe('cronHealth');
+
+    const purgeOnly = view(withHealth({ ...health, daily_job: { ...health.daily_job, awake_late: false } }));
+    expect(purgeOnly.statuses.cronHealth).toBe('warn');
+    expect(purgeOnly.attention.filter((a) => a.metric === 'cronHealth').map((a) => a.status)).toEqual(['warn']);
+
+    const fine = view(withHealth({ ...health, daily_job: { ...health.daily_job, awake_late: false, purge_failing: false } }));
+    expect(fine.statuses.cronHealth).toBeUndefined();
+    expect(fine.attention.filter((a) => a.metric === 'cronHealth')).toEqual([]);
+  });
+
+  test('no settled click: the success rate is no number, not 0%', () => {
+    const young = { ...health, sign_in: { ...health.sign_in, today: { clicked: 1, succeeded: 0, in_progress: 1, failed: 0 } } };
+    expect(view(withHealth(young), { window: 'today' }).healthEvents).toMatchObject({ signIn: { notSucceeded: 0, rate: null } });
+  });
+
+  test('a missing or failed function is unreadable, never zero, and flags nothing', () => {
+    for (const [state, reason] of [['missing', '迁移未应用'], ['error', '读取失败']] as const) {
+      const shown = view(snapshot({ readings: { health: { state } } }));
+      expect(shown.healthEvents).toEqual({ state: 'unreadable', reason });
+      expect(shown.statuses.cronHealth).toBeUndefined();
+    }
+  });
+});
+
+test.describe('增长 beside the Delivered trees, from its reading function', () => {
+  const none: SceneAttempts = { starts: 0, unsupported: 0, not_ready: 0, no_result: 0, p50_ms: null, p90_ms: null };
+  const byPage = (rows: Partial<Record<'landing' | 'demo' | 'tree' | 'owner', Partial<Record<'mobile' | 'desktop', SceneAttempts>>>>) =>
+    Object.fromEntries(
+      (['landing', 'demo', 'tree', 'owner'] as const).map((p) => [p, { mobile: rows[p]?.mobile ?? none, desktop: rows[p]?.desktop ?? none }]),
+    ) as GrowthMoreResult['scene']['today']['by_page'];
+  const landingDesktop: SceneAttempts = { starts: 8, unsupported: 1, not_ready: 1, no_result: 2, p50_ms: 900, p90_ms: 2400 };
+  const treeMobile: SceneAttempts = { starts: 2, unsupported: 0, not_ready: 1, no_result: 0, p50_ms: 3000, p90_ms: 3000 };
+  const all: SceneAttempts = { starts: 10, unsupported: 1, not_ready: 2, no_result: 2, p50_ms: 1000, p90_ms: 2800 };
+  const week = { all, by_page: byPage({ landing: { desktop: landingDesktop }, tree: { mobile: treeMobile } }) };
+  const result: GrowthMoreResult = {
+    recording_start: '2026-12-10',
+    scene: { today: { all: none, by_page: byPage({}) }, '7d': week, launch: week },
+    pin: { today: { shown: 0, ok: 0, locked: 0 }, '7d': { shown: 8, ok: 6, locked: 1 }, launch: { shown: 8, ok: 6, locked: 1 } },
+    pin_locked_now: 2,
+    deletions: {
+      today: { soft: 1, permanent: 0, purge: 0, restored: 0 },
+      '7d': { soft: 4, permanent: 2, purge: 1, restored: 1 },
+      launch: { soft: 4, permanent: 2, purge: 1, restored: 1 },
+    },
+    returning_owners: {
+      today: { eligible: 20, returned: 1 },
+      '7d': { eligible: 20, returned: 5 },
+      launch: { eligible: 20, returned: 9 },
+    },
+  };
+  const withResult = snapshot({ readings: { growth_more: { state: 'ok', result } } });
+
+  test('the window’s numbers, with the failure rate over every start and the PIN and return rates', () => {
+    expect(view(withResult, { window: '7d' }).growthMore).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-10',
+      scene: { all: { starts: 10, unsupported: 1, notReady: 2, noResult: 2, failureRate: 0.3, p50Ms: 1000, p90Ms: 2800 } },
+      pin: { shown: 8, ok: 6, locked: 1, okRate: 0.75 },
+      pinLockedNow: 2,
+      deletions: { soft: 4, permanent: 2, purge: 1, restored: 1 },
+      returningOwners: { eligible: 20, returned: 5, rate: 0.25 },
+    });
+    expect(view(withResult, { window: 'launch' }).growthMore).toMatchObject({ returningOwners: { returned: 9, rate: 0.45 } });
+  });
+
+  test('the scene rows: only page and device pairs that started, in page order, desktop first', () => {
+    const shown = view(withResult, { window: '7d' }).growthMore;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.scene.rows).toEqual([
+      { page: 'landing', device: 'desktop', starts: 8, unsupported: 1, notReady: 1, noResult: 2, failureRate: 0.25, p50Ms: 900, p90Ms: 2400 },
+      { page: 'tree', device: 'mobile', starts: 2, unsupported: 0, notReady: 1, noResult: 0, failureRate: 0.5, p50Ms: 3000, p90Ms: 3000 },
+    ]);
+  });
+
+  test('nothing in the window: no rates, not 0%, and the current locks still shown', () => {
+    expect(view(withResult, { window: 'today' }).growthMore).toMatchObject({
+      scene: { all: { starts: 0, failureRate: null, p50Ms: null }, rows: [] },
+      pin: { shown: 0, okRate: null },
+      pinLockedNow: 2,
+    });
+    const young = { ...result, returning_owners: { ...result.returning_owners, today: { eligible: 0, returned: 0 } } };
+    expect(view(snapshot({ readings: { growth_more: { state: 'ok', result: young } } }), { window: 'today' }).growthMore).toMatchObject({
+      returningOwners: { eligible: 0, returned: 0, rate: null },
+    });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero', () => {
+    expect(view(snapshot({ readings: { growth_more: { state: 'missing' } } })).growthMore).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    expect(view(snapshot({ readings: { growth_more: { state: 'error' } } })).growthMore).toEqual({ state: 'unreadable', reason: '读取失败' });
+    // The other function is unaffected.
+    expect(view(withResult).landing).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+  });
+});
+
+test.describe('被送达的树, from its reading function', () => {
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 11, 9 + i)).toISOString().slice(0, 10));
+  const delivered: DeliveredResult = {
+    recording_start: '2026-12-06',
+    delivered: { today: 2, '7d': 9, launch: 12 },
+    within_72h: { today: { trees: 0, delivered: 0 }, '7d': { trees: 8, delivered: 6 }, launch: { trees: 10, delivered: 7 } },
+    visitors_per_tree: { today: { trees: 2, median: 1.5 }, '7d': { trees: 9, median: 2 }, launch: { trees: 12, median: 3 } },
+    unseen_after_copy: { copied: 6, unseen: 2 },
+    delivered_daily: days.map((day) => ({ day, count: day < '2026-12-06' ? null : 1 })),
+  };
+  const withDelivered = snapshot({ readings: { delivered: { state: 'ok', result: delivered } } });
+
+  test('the window\'s newly Delivered trees, with today and the total beside them', () => {
+    expect(view(withDelivered, { window: '7d' }).delivered).toMatchObject({
+      state: 'ok',
+      recordingStart: '2026-12-06',
+      delivered: 9,
+      today: 2,
+      total: 12,
+      within72h: { trees: 8, delivered: 6, rate: 0.75 },
+      visitorsPerTree: { trees: 9, median: 2 },
+      unseenAfterCopy: { copied: 6, unseen: 2 },
+    });
+    expect(view(withDelivered, { window: 'launch' }).delivered).toMatchObject({ delivered: 12, total: 12, within72h: { rate: 0.7 } });
+  });
+
+  test('no Tree 72 hours old in the window: the rate is no number, not 0%', () => {
+    expect(view(withDelivered, { window: 'today' }).delivered).toMatchObject({ within72h: { trees: 0, delivered: 0, rate: null } });
+  });
+
+  test('the trend is the whole series whatever the window', () => {
+    const shown = view(withDelivered, { window: 'today' }).delivered;
+    if (shown.state !== 'ok') throw new Error('expected ok');
+    expect(shown.deliveredDaily).toHaveLength(365);
+    expect(shown.deliveredDaily[0]).toEqual({ day: '2025-12-09', count: null });
+  });
+
+  test('a missing or failed function is unreadable, with the reason, never zero', () => {
+    expect(view(snapshot({ readings: { delivered: { state: 'missing' } } })).delivered).toEqual({ state: 'unreadable', reason: '迁移未应用' });
+    expect(view(snapshot({ readings: { delivered: { state: 'error' } } })).delivered).toEqual({ state: 'unreadable', reason: '读取失败' });
+  });
+});
+
+test.describe('a database function that answers with an error', () => {
+  test('only "no such function" is missing (not applied yet); any other error is a failed read', () => {
+    // PostgREST's "not in its schema cache", and Postgres's own undefined_function.
+    expect(errorState({ code: 'PGRST202', message: 'Could not find the function christmas_tree.dashboard_funnel' })).toBe('missing');
+    expect(errorState({ code: '42883', message: 'function christmas_tree.dashboard_funnel(date, uuid[]) does not exist' })).toBe('missing');
+    // A function that is there but breaks inside, even with "does not exist" in its message.
+    expect(errorState({ code: '42703', message: 'column e.page does not exist' })).toBe('error');
+    expect(errorState({ code: '42P01', message: 'relation "christmas_tree.events" does not exist' })).toBe('error');
+    expect(errorState({ code: '57014', message: 'canceling statement due to statement timeout' })).toBe('error');
+    expect(errorState({ code: '', message: 'TypeError: fetch failed' })).toBe('error');
   });
 });
