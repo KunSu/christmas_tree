@@ -140,7 +140,7 @@ function FunnelDetails({ funnel, windowLabel }: { funnel: FunnelView; windowLabe
               ))}
             </tbody>
           </table>
-          <p className="px-4 py-2.5 text-[12px] text-db-mfg">{'经示例树：到达首页之前，在示例树上点过"Make your own tree"。'}</p>
+          <p className="px-4 py-2.5 text-[12px] text-db-mfg">{'经示例树：登录前最后一次（没登录的看到达那次）首页浏览，是当天在示例树上点"Make your own tree"之后的第一次。'}</p>
         </section>
 
         <section aria-labelledby="copied-link-title" className="rounded-xl border border-db-line bg-db-card px-4 py-3 shadow-db">

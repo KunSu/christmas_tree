@@ -11,10 +11,13 @@
 -- photo is not delivered here, unless both fall in the same hour (tree views
 -- are cut to the hour). Each step: people and the median seconds since the
 -- step before (never below 0, for that same hour). The straight path and the
--- path through the Demo tree (clicked "Make your own tree" on it before the
--- sign-in click, or, without one, within the 7 days) apart; the groups by
--- arrival day, those younger than 7 full days in progress; the share of first
--- Trees whose link was copied.
+-- path through the Demo tree apart, by last touch: a landing view comes from
+-- the Demo tree when the visitor clicked "Make your own tree" there earlier
+-- the same LA day and it is the first landing view after that click; a
+-- visitor who clicks sign in takes the source of their last landing view at or before
+-- the click, everyone else that of their arriving view. The groups by arrival
+-- day, those younger than 7 full days in progress; the share of first Trees
+-- whose link was copied.
 begin;
 \ir _helpers.psql
 \ir _pending.psql
@@ -156,8 +159,8 @@ select tests.copy(tests.t(6), tests.u(6), tests.at('2027-01-15', 12, 40));
 -- 8: arrives 01-19, clicks only tomorrow: not yet.
 select tests.view(tests.v(8), tests.at('2027-01-19', 10));
 select tests.click(tests.v(8), tests.at('2027-01-21', 9));
--- 7: through the Demo tree yesterday, arrives today 08:00, clicks 08:05.
-select tests.make_own(tests.v(7), tests.at('2027-01-19', 20));
+-- 7: through the Demo tree: "Make your own tree" there today 07:50, arrives 08:00, clicks 08:05.
+select tests.make_own(tests.v(7), tests.at('2027-01-20', 7, 50));
 select tests.view(tests.v(7), tests.at('2027-01-20', 8));
 select tests.click(tests.v(7), tests.at('2027-01-20', 8, 5));
 
@@ -302,13 +305,14 @@ select tests.ok('a step before the step before does not count: an empty Tree ope
     "delivered":   {"people": 0, "median_seconds": null}}'::jsonb,
   :'ordered');
 
--- Which path one visitor is on: each case below seeds a single visitor arriving 01-11 10:00.
+-- Which path one visitor is on: each case below seeds a single visitor arriving 01-11 10:00
+-- (unless it says otherwise), read in one window.
 :as_admin
-create function tests.path_of() returns text language sql as $$
+create function tests.path_of(w text default 'launch') returns text language sql as $$
   select case when d -> 'via_demo' ->> 'arrived' = '1' and d -> 'straight' ->> 'arrived' = '0' then 'via_demo'
               when d -> 'straight' ->> 'arrived' = '1' and d -> 'via_demo' ->> 'arrived' = '0' then 'straight'
               else d::text end
-    from (select christmas_tree.dashboard_funnel(date '2027-01-20', '{}') -> 'steps' -> 'launch' as d) s
+    from (select christmas_tree.dashboard_funnel(date '2027-01-20', '{}') -> 'steps' -> w as d) s
 $$;
 
 -- The usual way through the Demo tree: landing page, Demo tree, "Make your own tree" (which leads
@@ -325,6 +329,48 @@ select tests.auth(tests.v(20), tests.u(20), tests.at('2027-01-11', 10, 6), true)
 select tests.ok('landing, Demo tree, "Make your own tree", landing, sign in: through the Demo tree',
   tests.path_of() = 'via_demo', tests.path_of());
 
+-- "Make your own tree" at 09:00, back on the landing page only at 15:00 the same LA day.
+:as_admin
+delete from christmas_tree.events;
+select tests.make_own(tests.v(25), tests.at('2027-01-11', 9));
+select tests.view(tests.v(25), tests.at('2027-01-11', 15));
+select tests.click(tests.v(25), tests.at('2027-01-11', 15, 5));
+:as_service
+select tests.ok('"Make your own tree" 09:00, landing 15:00 the same day, sign in: through the Demo tree',
+  tests.path_of() = 'via_demo', tests.path_of());
+
+-- "Make your own tree" at 23:50, the landing view at 00:10: the next LA day.
+:as_admin
+delete from christmas_tree.events;
+select tests.make_own(tests.v(26), tests.at('2027-01-10', 23, 50));
+select tests.view(tests.v(26), tests.at('2027-01-11', 0, 10));
+select tests.click(tests.v(26), tests.at('2027-01-11', 0, 15));
+:as_service
+select tests.ok('"Make your own tree" 23:50, landing 00:10 the next LA day, sign in: straight',
+  tests.path_of() = 'straight', tests.path_of());
+
+-- Only the first landing view after "Make your own tree" comes from it: sign in after a second one.
+:as_admin
+delete from christmas_tree.events;
+select tests.view(tests.v(27), tests.at('2027-01-11', 10));
+select tests.make_own(tests.v(27), tests.at('2027-01-11', 10, 5));
+select tests.view(tests.v(27), tests.at('2027-01-11', 10, 6));
+select tests.view(tests.v(27), tests.at('2027-01-11', 10, 8));
+select tests.click(tests.v(27), tests.at('2027-01-11', 10, 10));
+:as_service
+select tests.ok('"Make your own tree", landing, landing again the same day, sign in: the last view is the second, straight',
+  tests.path_of() = 'straight', tests.path_of());
+
+-- A landing view before "Make your own tree" the same day does not come from it: sign in from there.
+:as_admin
+delete from christmas_tree.events;
+select tests.view(tests.v(30), tests.at('2027-01-11', 10));
+select tests.make_own(tests.v(30), tests.at('2027-01-11', 10, 5));
+select tests.click(tests.v(30), tests.at('2027-01-11', 10, 6));
+:as_service
+select tests.ok('"Make your own tree" after the last landing view before the sign-in click: straight',
+  tests.path_of() = 'straight', tests.path_of());
+
 -- "Make your own tree" on the Demo tree only after clicking sign in.
 :as_admin
 delete from christmas_tree.events;
@@ -335,31 +381,54 @@ select tests.make_own(tests.v(21), tests.at('2027-01-11', 10, 10));
 select tests.ok('"Make your own tree" on the Demo tree after the sign-in click: straight',
   tests.path_of() = 'straight', tests.path_of());
 
--- "Make your own tree" before the sign-in click, but on the not-found and the deleted page.
+-- "Make your own tree" on the not-found and the deleted page, each right before a landing view,
+-- before arriving and before the sign-in click.
 :as_admin
 delete from christmas_tree.events;
+select tests.make_own(tests.v(22), tests.at('2027-01-11', 9, 59), page => 'not_found');
 select tests.view(tests.v(22), tests.at('2027-01-11', 10));
-select tests.make_own(tests.v(22), tests.at('2027-01-11', 10, 2), page => 'not_found');
 select tests.make_own(tests.v(22), tests.at('2027-01-11', 10, 3), page => 'deleted');
+select tests.view(tests.v(22), tests.at('2027-01-11', 10, 4));
 select tests.click(tests.v(22), tests.at('2027-01-11', 10, 5));
 :as_service
 select tests.ok('"Make your own tree" on the not-found or deleted page does not count: straight',
   tests.path_of() = 'straight', tests.path_of());
-
--- Never clicks sign in: "Make your own tree" on the Demo tree within the 7 days, then after them.
 :as_admin
 delete from christmas_tree.events;
-select tests.view(tests.v(23), tests.at('2027-01-11', 10));
-select tests.make_own(tests.v(23), tests.at('2027-01-18', 9, 59));
+select tests.make_own(tests.v(28), tests.at('2027-01-11', 9, 59), page => 'deleted');
+select tests.view(tests.v(28), tests.at('2027-01-11', 10));
 :as_service
-select tests.ok('no sign-in click, "Make your own tree" on the Demo tree within the 7 days: through the Demo tree',
+select tests.ok('no sign-in click, arriving right after "Make your own tree" on the deleted page: straight',
+  tests.path_of() = 'straight', tests.path_of());
+
+-- An old "Make your own tree", on an earlier day: weeks before, it brought the visitor's first arrival (since
+-- recording started), but not their visit in the last 7 days, where they click sign in.
+:as_admin
+delete from christmas_tree.events;
+select tests.make_own(tests.v(29), tests.at('2026-12-28', 9, 58));
+select tests.view(tests.v(29), tests.at('2026-12-28', 10));
+select tests.view(tests.v(29), tests.at('2027-01-15', 10));
+select tests.click(tests.v(29), tests.at('2027-01-15', 10, 5));
+:as_service
+select tests.ok('a "Make your own tree" weeks before does not make a later visit through the Demo tree',
+  tests.path_of('launch') = 'via_demo' and tests.path_of('7d') = 'straight',
+  tests.path_of('launch') || ' / ' || tests.path_of('7d'));
+
+-- Never clicks sign in: the arriving view decides.
+:as_admin
+delete from christmas_tree.events;
+select tests.make_own(tests.v(23), tests.at('2027-01-11', 9, 40));
+select tests.view(tests.v(23), tests.at('2027-01-11', 10));
+:as_service
+select tests.ok('no sign-in click, arriving after "Make your own tree" on the Demo tree that day: through the Demo tree',
   tests.path_of() = 'via_demo', tests.path_of());
 :as_admin
 delete from christmas_tree.events;
 select tests.view(tests.v(24), tests.at('2027-01-11', 10));
-select tests.make_own(tests.v(24), tests.at('2027-01-18', 10, 1));
+select tests.make_own(tests.v(24), tests.at('2027-01-11', 10, 30));
+select tests.view(tests.v(24), tests.at('2027-01-11', 10, 31));
 :as_service
-select tests.ok('no sign-in click, "Make your own tree" on the Demo tree after the 7 days: straight',
+select tests.ok('no sign-in click, "Make your own tree" and a landing view only after arriving: straight',
   tests.path_of() = 'straight', tests.path_of());
 
 -- No Event at all: zeros, no medians, no groups, and the fixed start.

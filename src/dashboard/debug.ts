@@ -737,12 +737,28 @@ interface Journey {
   clicks: number[];
   /** "Make your own tree" on the Demo tree, or null. */
   demoAt: number | null;
+  /** The landing view that button led back to, when it came after the first visit's; else null. */
+  backAt: number | null;
   signUpAt: number | null;
   treeAt: number | null;
   photoAt: number | null;
   copiedAt: number | null;
   /** The first view by someone other than the Owner, cut to the hour as tree views are stored. */
   openedAt: number | null;
+}
+
+/**
+ * Last touch, as `dashboard_funnel()` infers it: the visitor's last landing view at or before
+ * `until` (the sign-in click, or the arrival) came from the Demo tree when it is the first
+ * landing view after "Make your own tree" there, earlier on that view's LA day.
+ */
+function viaDemoOf(j: Journey, until: number): boolean {
+  const demoAt = j.demoAt;
+  const views = [...j.visits.map((v) => v.at), ...(j.backAt === null ? [] : [j.backAt])].filter((at) => at <= until);
+  if (demoAt === null || views.length === 0) return false;
+  const last = Math.max(...views);
+  const firstAfter = views.every((at) => at === last || at < demoAt);
+  return demoAt < last && firstAfter && laDay(new Date(demoAt)) === laDay(new Date(last));
 }
 
 /**
@@ -762,7 +778,7 @@ function funnelOf(today: string, landing: LandingRows): FunnelResult {
   const journeys = new Map<number, Journey>();
   for (const v of landing.views) {
     if (v.signedIn) continue;
-    const j = journeys.get(v.visitor) ?? { visits: [], clicks: [], demoAt: null, signUpAt: null, treeAt: null, photoAt: null, copiedAt: null, openedAt: null };
+    const j = journeys.get(v.visitor) ?? { visits: [], clicks: [], demoAt: null, backAt: null, signUpAt: null, treeAt: null, photoAt: null, copiedAt: null, openedAt: null };
     if (!j.visits.some((x) => x.day === v.day)) j.visits.push({ day: v.day, at: timeOn(rng, v.day, today) });
     journeys.set(v.visitor, j);
   }
@@ -775,8 +791,16 @@ function funnelOf(today: string, landing: LandingRows): FunnelResult {
   for (const j of journeys.values()) {
     j.clicks.sort((a, b) => a - b);
     // The usual way through the Demo tree: from the landing page to the Demo tree, "Make your own
-    // tree" there (back to the landing page), then sign in; some click it only after signing in.
-    if (rng() < 0.1) j.demoAt = happened(j.visits[0].at + int(rng, 1, 10) * MINUTE);
+    // tree" there, back to the landing page, then sign in (some click sign in before going back).
+    // Others open the Demo tree first and arrive on the landing page from that button.
+    if (rng() < 0.1) {
+      if (rng() < 0.6) {
+        j.demoAt = happened(j.visits[0].at + int(rng, 1, 10) * MINUTE);
+        j.backAt = j.demoAt === null ? null : happened(j.demoAt + MINUTE);
+      } else {
+        j.demoAt = j.visits[0].at - int(rng, 1, 10) * MINUTE;
+      }
+    }
     if (j.clicks.length === 0 || rng() >= 0.55) continue;
     j.signUpAt = happened(j.clicks[0] + int(rng, 1, 6) * MINUTE);
     if (j.signUpAt === null || rng() >= 0.7) continue;
@@ -806,8 +830,7 @@ function funnelOf(today: string, landing: LandingRows): FunnelResult {
       const delivered = within(j.openedAt, photo === null ? null : Math.floor(photo / HOUR) * HOUR);
       rows.push({
         day: arrival.day,
-        // Before the sign-in click, or, without one, within the 7 days.
-        viaDemo: j.demoAt !== null && (clicked !== null ? j.demoAt < clicked : j.demoAt <= until),
+        viaDemo: viaDemoOf(j, clicked ?? arrival.at),
         copied: within(j.copiedAt, tree) !== null,
         times: [arrival.at, clicked, signedUp, tree, photo, delivered],
       });

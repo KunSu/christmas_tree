@@ -312,6 +312,9 @@ test('the funnel sample follows the landing sample\'s visitors, the way the data
     expect(launch.straight[step].people, step).toBeGreaterThan(0);
     expect(launch.via_demo[step].people, step).toBeGreaterThan(0);
   }
+  // Last touch: some arrive from the Demo tree and never click sign in; most still go straight.
+  expect(launch.via_demo.arrived).toBeGreaterThan(launch.via_demo.clicked_sign_in.people);
+  expect(launch.straight.arrived).toBeGreaterThan(5 * launch.via_demo.arrived);
   expect(funnel.copied_link.launch.copied).toBeGreaterThan(0);
   // The last 7 days' groups are in progress, older ones final; one in progress has signed up.
   const groups = funnel.cohorts.launch;

@@ -2,3 +2,4 @@
 -- transaction and rolled back with it. Include it right after `_helpers.psql`.
 -- Each ticket appends its own migration here, in order; once a migration is
 -- applied to the live project, its line is removed.
+\ir ../migrations/20261211000000_christmas_tree_dashboard_funnel_last_touch.sql
