@@ -116,12 +116,14 @@ select tests.ev('photo_upload', '2026-11-16 15:00', '{"result": "ok"}', 30, uid 
 select tests.ev('photo_upload', '2026-11-16 15:01', '{"result": "failed", "stage": "upload", "error_code": "network"}', 30, uid => 30);
 select tests.ev('photo_upload', '2026-11-20 16:00', '{"result": "failed", "stage": "prepare", "error_code": "unreadable"}', 31, uid => 31);
 
--- Server errors: today one on /, two on /t/[slug], one without a route (another
--- route: "other"), and a Preview one; 11-15 one on /auth/callback; 11-10 one on /start.
+-- Server errors: today one on /, two on /t/[slug], one on any other route
+-- ("other"), one stored without a route (only a malformed write; in "all", in
+-- no route's row) and a Preview one; 11-15 one on /auth/callback; 11-10 one on /start.
 select tests.ev('server_error', '2026-11-20 08:00', '{"route": "/", "error_type": "TypeError"}', source => 'server');
 select tests.ev('server_error', '2026-11-20 08:01', '{"route": "/t/[slug]", "error_type": "Error"}', source => 'server');
 select tests.ev('server_error', '2026-11-20 08:02', '{"route": "/t/[slug]", "error_type": "Error"}', source => 'server');
-select tests.ev('server_error', '2026-11-20 08:03', '{"error_type": "Error"}', source => 'server');
+select tests.ev('server_error', '2026-11-20 08:03', '{"route": "other", "error_type": "RangeError"}', source => 'server');
+select tests.ev('server_error', '2026-11-20 08:05', '{"error_type": "Error"}', source => 'server');
 select tests.ev('server_error', '2026-11-20 08:04', '{"route": "/start", "error_type": "Error"}', source => 'server', env => 'preview');
 select tests.ev('server_error', '2026-11-15 08:00', '{"route": "/auth/callback", "error_type": "Error"}', source => 'server');
 select tests.ev('server_error', '2026-11-10 08:00', '{"route": "/start", "error_type": "Error"}', source => 'server');
@@ -178,11 +180,11 @@ select tests.ok('photo uploads: attempts and failures per file, failures by stag
                 {"stage": "upload", "error": null, "count": 1}]}}'::jsonb,
   :'doc'::jsonb ->> 'photo_uploads');
 
-select tests.ok('server errors: per route template, any other route as "other", and all',
+select tests.ok('server errors: per route template, route "other", and all (a routeless one only in all)',
   :'doc'::jsonb -> 'server_errors' = '{
-    "today":  {"/": 1, "/auth/callback": 0, "/start": 0, "/t/[slug]": 2, "other": 1, "all": 4},
-    "7d":     {"/": 1, "/auth/callback": 1, "/start": 0, "/t/[slug]": 2, "other": 1, "all": 5},
-    "launch": {"/": 1, "/auth/callback": 1, "/start": 1, "/t/[slug]": 2, "other": 1, "all": 6}}'::jsonb,
+    "today":  {"/": 1, "/auth/callback": 0, "/start": 0, "/t/[slug]": 2, "other": 1, "all": 5},
+    "7d":     {"/": 1, "/auth/callback": 1, "/start": 0, "/t/[slug]": 2, "other": 1, "all": 6},
+    "launch": {"/": 1, "/auth/callback": 1, "/start": 1, "/t/[slug]": 2, "other": 1, "all": 7}}'::jsonb,
   :'doc'::jsonb ->> 'server_errors');
 
 select tests.ok('the series: 365 days ending today',
@@ -195,7 +197,7 @@ select tests.ok('the series: days before recording started are not recorded (nul
 select tests.ok('the series: server errors per recorded day',
   (select jsonb_agg(d -> 'count' order by d ->> 'day') from jsonb_array_elements(:'doc'::jsonb -> 'server_errors_daily') d
     where d ->> 'day' >= '2026-11-10')
-  = '[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 4]'::jsonb);
+  = '[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5]'::jsonb);
 
 select tests.ok('an Internal account''s upload counts without its id, not with it',
   (christmas_tree.dashboard_health(date '2026-11-20', '{}') -> 'photo_uploads' -> 'today' ->> 'attempts')::int = 8);

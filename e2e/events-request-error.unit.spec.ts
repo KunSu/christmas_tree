@@ -3,8 +3,9 @@ import { reportRequestError, serverErrorProps } from '../src/events/requestError
 
 /**
  * Server errors (src/events/requestError.ts, Next's onRequestError hook):
- * only the four recorded routes, by template, with an error type and nothing
- * of the message, URL, path or slug. A fake recorder; nothing leaves the process.
+ * the four recorded routes by template, every other route as 'other', with an
+ * error type and nothing of the message, URL, path or slug. A fake recorder;
+ * nothing leaves the process.
  */
 
 const request = { path: '/t/abc123?x=1', method: 'GET', headers: { host: 'example.com' } };
@@ -21,10 +22,16 @@ test('the four routes are recorded by template, in the forms Next reports them',
   expect(serverErrorProps(error, '/auth/callback')).toEqual({ route: '/auth/callback', error_type: 'TypeError' });
 });
 
-test('other routes are not recorded', () => {
-  const error = new Error('x');
-  for (const route of ['/trees/page', '/privacy/page', '/api/sync/route', '/api/cron/keepalive/route', '/site-dashboard/page', '/proxy', '/t/abc123', '']) {
-    expect(serverErrorProps(error, route), route).toBeNull();
+test('any other route is recorded as other, never by its path', () => {
+  const error = new RangeError('x');
+  for (const route of ['/trees/page', '/privacy/page', '/api/sync/route', '/api/cron/keepalive/route', '/site-dashboard/page', '/proxy', '/t/abc123', '/t/abc123/page']) {
+    expect(serverErrorProps(error, route), route).toEqual({ route: 'other', error_type: 'RangeError' });
+  }
+});
+
+test('a route path that is not an address is not recorded', () => {
+  for (const route of ['', 'page', 'abc123/page', undefined, null, 42]) {
+    expect(serverErrorProps(new Error('x'), route as string), String(route)).toBeNull();
   }
 });
 
@@ -53,8 +60,9 @@ test('one Event per error, with only the route template and the type', async () 
   await reportRequestError(error, request, { ...render, routePath: '/t/[slug]/page' }, record);
   // Next can report the same error twice (the page and its metadata share one read).
   await reportRequestError(error, request, { ...render, routePath: '/t/[slug]/page' }, record);
-  await reportRequestError(new Error('y'), request, { ...render, routePath: '/trees/page' }, record);
-  expect(recorded).toEqual([{ route: '/t/[slug]', error_type: 'Error' }]);
+  await reportRequestError(new TypeError('y abc123'), request, { ...render, routePath: '/trees/page' }, record);
+  expect(recorded).toEqual([{ route: '/t/[slug]', error_type: 'Error' }, { route: 'other', error_type: 'TypeError' }]);
+  expect(JSON.stringify(recorded)).not.toContain('trees');
   expect(JSON.stringify(recorded)).not.toContain('abc123');
 });
 

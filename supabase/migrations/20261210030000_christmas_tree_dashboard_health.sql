@@ -24,8 +24,9 @@
 --                        failures [{stage, error, count}] most first (error
 --                        null when the browser sent no code)
 --   server_errors        per window: per route template ('/', '/auth/callback',
---                        '/start', '/t/[slug]'), 'other' (stored without one
---                        of them) and 'all'
+--                        '/start', '/t/[slug]'), 'other' (route 'other': any
+--                        other route, 20261210070000) and 'all' (every server
+--                        error, also one stored without a route)
 --   server_errors_daily  server errors per LA day, 365 days ending today, null
 --                        before recording started
 -- "Now" is the end of p_today, or now() while p_today is not over: nothing
@@ -118,7 +119,7 @@ begin
                  '/auth/callback', count(*) filter (where s.route = '/auth/callback'),
                  '/start', count(*) filter (where s.route = '/start'),
                  '/t/[slug]', count(*) filter (where s.route = '/t/[slug]'),
-                 'other', count(*) filter (where s.route is null or s.route not in ('/', '/auth/callback', '/start', '/t/[slug]')),
+                 'other', count(*) filter (where s.route = 'other'),
                  'all', count(*))
                  from errors s where s.day between w.from_day and p_today))
         from windows w),

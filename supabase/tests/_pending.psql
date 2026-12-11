@@ -9,3 +9,4 @@
 \ir ../migrations/20261210040000_christmas_tree_dashboard_delivered.sql
 \ir ../migrations/20261210050000_christmas_tree_dashboard_growth_more.sql
 \ir ../migrations/20261210060000_christmas_tree_dashboard_funnel.sql
+\ir ../migrations/20261210070000_christmas_tree_server_error_other.sql

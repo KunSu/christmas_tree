@@ -462,8 +462,8 @@ const UPLOAD_FAILURES: readonly (readonly [{ stage: string; error: string | null
   [{ stage: 'insert', error: 'photo_files_missing' }, 1],
 ];
 
-const ERROR_ROUTES: readonly (readonly [ServerErrorRoute | null, number])[] = [
-  ['/', 2], ['/auth/callback', 1], ['/start', 1], ['/t/[slug]', 4], [null, 1],
+const ERROR_ROUTES: readonly (readonly [ServerErrorRoute | 'other', number])[] = [
+  ['/', 2], ['/auth/callback', 1], ['/start', 1], ['/t/[slug]', 4], ['other', 1],
 ];
 
 /**
@@ -484,7 +484,7 @@ function healthOf(today: string): HealthResult {
   const runs: { at: number; awake: boolean; purged: number; purgeFailed: number }[] = [];
   const wishlist: { day: string; kind: 'open' | 'ok' | 'busy' | 'full' | 'failed' }[] = [];
   const uploads: { day: string; failure: { stage: string; error: string | null } | null }[] = [];
-  const errors: { day: string; route: ServerErrorRoute | null }[] = [];
+  const errors: { day: string; route: ServerErrorRoute | 'other' }[] = [];
 
   for (const day of yearOf(today)) {
     if (day < start) continue;
@@ -564,8 +564,8 @@ function healthOf(today: string): HealthResult {
       return { attempts: countIn(uploads, inWindow), failed: failed.length, failures: kinds };
     }),
     server_errors: perWindow(today, (inWindow) => {
-      const of = (route: ServerErrorRoute | null) => countIn(errors, inWindow, (e) => e.route === route);
-      return { '/': of('/'), '/auth/callback': of('/auth/callback'), '/start': of('/start'), '/t/[slug]': of('/t/[slug]'), other: of(null), all: countIn(errors, inWindow) };
+      const of = (route: ServerErrorRoute | 'other') => countIn(errors, inWindow, (e) => e.route === route);
+      return { '/': of('/'), '/auth/callback': of('/auth/callback'), '/start': of('/start'), '/t/[slug]': of('/t/[slug]'), other: of('other'), all: countIn(errors, inWindow) };
     }),
     server_errors_daily: seriesOf(today, (day) => errors.filter((e) => e.day === day).length),
   };

@@ -134,6 +134,10 @@ select christmas_tree.log_event($$[
 select christmas_tree.log_event($$[
   {"name":"server_error","props":{"route":"/t/[slug]","error_type":"1abc"}},
   {"name":"server_error","props":{"route":"/auth/callback","error_type":"Error_2"}},
+  {"name":"server_error","props":{"route":"other","error_type":"RangeError"}},
+  {"name":"server_error","props":{"route":"Other","error_type":"Error"}},
+  {"name":"server_error","props":{"route":"/other","error_type":"Error"}},
+  {"name":"server_error","props":{"route":"/trees","error_type":"Error"}},
   {"name":"cron_run","props":{"purged":2.5,"purge_failed":0,"awake_ok":"true"}}
 ]$$, tests.ctx('server', null, null));
 :as_admin
@@ -143,9 +147,12 @@ select tests.ok('ms keeps only whole numbers from 0 to 600000',
 select tests.ok('error_code must be 1 to 40 of the allowed characters',
   (select array_agg(props order by id) from tests.events where name = 'photo_upload')
   = array['{}', '{}', '{"error_code":"PGRST:116.a-b_c"}', '{}']::jsonb[]);
-select tests.ok('server_error keeps a route template and a well-formed error type',
+select tests.ok('server_error keeps a route template or "other" and a well-formed error type, drops any other route',
   (select array_agg(props order by id) from tests.events where name = 'server_error')
-  = array['{"route":"/t/[slug]"}', '{"route":"/auth/callback","error_type":"Error_2"}']::jsonb[]);
+  = array['{"route":"/t/[slug]"}', '{"route":"/auth/callback","error_type":"Error_2"}',
+          '{"route":"other","error_type":"RangeError"}', '{"error_type":"Error"}', '{"error_type":"Error"}',
+          '{"error_type":"Error"}']::jsonb[],
+  (select array_agg(props order by id) from tests.events where name = 'server_error')::text);
 select tests.ok('cron_run drops a fraction and a string boolean, keeps zero',
   tests.props_of('cron_run') = '{"purge_failed":0}');
 
