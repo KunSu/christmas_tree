@@ -99,6 +99,14 @@ Why: only Events tie the later steps to the people who arrived; the tables canno
 Debug mode's sample starts recording 300 days before the day it is made for, the same day on every screen.
 Why: the spec asks Debug mode to show the gap before recording started; with the start on the first day of the 365-day trend, no Event trend would ever draw 未记录. The cost: before late December the sample's Event trends show no Christmas peak (last year's is before the start); the Wish list and the table-based numbers keep the whole year.
 
+### Server errors on other routes
+A server error on a route other than the four recorded templates (`/`, `/auth/callback`, `/start`, `/t/[slug]`) is recorded as `server_error` with `route: 'other'` and its error type, never with its path, message or anything of the request (Kun, 2026-12-11; migration `20261210070000`). The health group's "other" row counts `route = 'other'`; a server error stored without a route (only a malformed write) counts in "all" and the trend, in no row.
+Why: before, they were dropped, so a failure on any other page (Your trees, the Dashboard, `/api/sync`) never showed up; the spec asks that any unforeseen failure lands somewhere.
+
+### The Demo tree's Owner
+The Demo tree's Owner, left out of every count, is any account that owns a Tree whose slug is not 10 characters long (`_dashboard_excluded_accounts`): `create_tree` makes every slug 10 characters, the import script names its Trees itself (Kun kept this rule, 2026-12-11).
+Residual (accepted): an imported Tree with a 10-character slug, on an account that owns no Tree with a slug of another length, is counted like anyone's.
+
 ## Not on the Dashboard (metrics doc §never)
 
 - Tree slugs / Share links (a slug opens the tree; tree-level detail shows only the first 8 chars of tree_id).
