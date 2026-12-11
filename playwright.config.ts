@@ -1,3 +1,5 @@
+import './e2e/support/lock';
+import './e2e/support/target';
 import { defineConfig, devices } from '@playwright/test';
 import { DASHBOARD_SERVER_ENV } from './e2e/support/dashboard';
 import { EVENTS_SERVER_ENV } from './e2e/support/events';
@@ -51,7 +53,8 @@ export default defineConfig({
       // macOS WebKit can crash or hang starting a page while another WebKit
       // starts (see e2e/support/test.ts): one at a time.
       workers: 1,
-      use: { ...devices['iPhone 13'] },
+      // A WebKit hang inside page.goto fails in 30 s instead of the test's 60 s.
+      use: { ...devices['iPhone 13'], navigationTimeout: 30_000 },
     },
   ],
   webServer: {
