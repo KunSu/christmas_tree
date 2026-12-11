@@ -33,6 +33,8 @@ jobs:
     env:
       CI: "1"
       E2E_SUPABASE: local
+      # The keep-alive test needs some value; the local stack has no live data to protect.
+      CRON_SECRET: ci-local-only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
