@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,7 +45,10 @@ if (!isWorker && !unitOnly && !process.env.E2E_NO_LOCK && !process.env.E2E_LOCK_
       break;
     } catch {
       const pid = owner();
-      if (pid !== null && !alive(pid)) {
+      // No pid file 10 s after the directory was made: its maker died between the two steps.
+      const made = statSync(LOCK, { throwIfNoEntry: false })?.mtimeMs;
+      const orphan = pid === null && made !== undefined && Date.now() - made > 10_000;
+      if ((pid !== null && !alive(pid)) || orphan) {
         rmSync(LOCK, { recursive: true, force: true });
         continue;
       }
